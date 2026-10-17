@@ -1,5 +1,5 @@
-#include <iostream>
 #pragma once
+#include <iostream>
 #include "State.hpp"
 #include "AVL.hpp"
 #include <imgui.h>
@@ -64,8 +64,9 @@ public:
         ImGui::Separator();
         ImGui::InputInt("Valor", &valueInput);        
         if (ImGui::Button("Insertar", ImVec2(-1, 0))) tree.insert(static_cast<T>(valueInput));
+        if (ImGui::Button("Buscar", ImVec2(-1, 0))) tree.search(static_cast<T>(valueInput));
         if (ImGui::Button("Borrar", ImVec2(-1, 0))) tree.remove(static_cast<T>(valueInput));
-                if (ImGui::Button("Limpiar", ImVec2(-1, 0))) tree.clear();
+        if (ImGui::Button("Limpiar", ImVec2(-1, 0))) tree.clear();
         ImGui::Separator();
         ImGui::InputText("TXT", filenameBuffer, sizeof(filenameBuffer));
         if (ImGui::Button("Cargar desde TXT", ImVec2(-1, 0))) {
@@ -83,10 +84,11 @@ public:
         }
         ImGui::End();
 
-        tree.update(dt);
         if (!commandQueue.empty()) {
             if (commandQueue.front()->execute(dt)) commandQueue.pop();
         }
+        tree.update(dt);
+
         return next_state;
     }
 
@@ -96,5 +98,3 @@ public:
         window.setView(window.getDefaultView());
     }
 };
-
-

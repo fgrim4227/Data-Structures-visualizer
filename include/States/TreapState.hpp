@@ -1,5 +1,5 @@
-#include <iostream>
 #pragma once
+#include <iostream>
 #include "State.hpp"
 #include "Treap.hpp"
 #include <imgui.h>
@@ -62,10 +62,16 @@ public:
 
         if (ImGui::Button("<- Volver al Menu", ImVec2(-1, 0))) next_state = StateID::MainMenu;
         ImGui::Separator();
+        ImGui::Text("Treap (Key + Priority)");
         ImGui::InputInt("Valor", &valueInput);        
         if (ImGui::Button("Insertar", ImVec2(-1, 0))) tree.insert(static_cast<T>(valueInput));
-        if (ImGui::Button("Borrar", ImVec2(-1, 0))) tree.remove(static_cast<T>(valueInput));
-                if (ImGui::Button("Limpiar", ImVec2(-1, 0))) tree.clear();
+        if (ImGui::Button("Buscar", ImVec2(-1, 0))) tree.search(static_cast<T>(valueInput));
+        ImGui::Separator();
+        ImGui::Text("Opciones de Borrado:");
+        if (ImGui::Button("Borrar (Tradicional)", ImVec2(-1, 0))) tree.remove_standard(static_cast<T>(valueInput));
+        if (ImGui::Button("Borrar (Merge/Split)", ImVec2(-1, 0))) tree.remove_merge_split(static_cast<T>(valueInput));
+        ImGui::Separator();
+        if (ImGui::Button("Limpiar", ImVec2(-1, 0))) tree.clear();
         ImGui::Separator();
         ImGui::InputText("TXT", filenameBuffer, sizeof(filenameBuffer));
         if (ImGui::Button("Cargar desde TXT", ImVec2(-1, 0))) {
@@ -83,10 +89,11 @@ public:
         }
         ImGui::End();
 
-        tree.update(dt);
         if (!commandQueue.empty()) {
             if (commandQueue.front()->execute(dt)) commandQueue.pop();
         }
+        tree.update(dt);
+
         return next_state;
     }
 
@@ -96,5 +103,3 @@ public:
         window.setView(window.getDefaultView());
     }
 };
-
-

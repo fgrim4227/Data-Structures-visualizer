@@ -1,135 +1,7 @@
-/*#pragma once
-#include <functional>
-
-template<typename T, typename Compare = std::less<T>>
-struct BSTNode
-{
-    T key; // Se utiliza 'key' para mantener consistencia con el AVL
-    BSTNode* left;
-    BSTNode* right;
-    Compare cmp;
-
-    BSTNode(T k, Compare c = Compare()) : key(k), left(nullptr), right(nullptr), cmp(c) {}
-};
-
-template<typename T, typename Compare = std::less<T>>
-class BST
-{
-    using Node = BSTNode<T, Compare>;
-    private:
-        Node* root;
-
-        void insert(Node*& node, T key)
-        {
-            if (!node)
-            {
-                node = new Node(key);
-                return;
-            }
-            if (node->cmp(key, node->key))
-            {
-                insert(node->left, key);
-            }
-            else if (node->cmp(node->key, key))
-            {
-                insert(node->right, key);
-            }
-            // Si son iguales, se omite (asumiendo que no hay duplicados)
-        }
-
-        Node* search(Node* node, T key)
-        {
-            if (!node) return nullptr;
-            
-            if (node->cmp(key, node->key))
-            {
-                return search(node->left, key);
-            }
-            else if (node->cmp(node->key, key))
-            {
-                return search(node->right, key);
-            }
-            return node;
-        }
-
-        void delete_node(Node*& node, T key)
-        {
-            if (!node) return;
-
-            if (node->cmp(key, node->key))
-            {
-                delete_node(node->left, key);
-            }
-            else if (node->cmp(node->key, key))
-            {
-                delete_node(node->right, key);
-            }
-            else
-            {
-                // Nodo a eliminar encontrado
-                // Caso 1: Es un nodo hoja o tiene solo 1 hijo
-                if (!node->left || !node->right)
-                {
-                    Node* temp = node->left ? node->left : node->right;
-                    delete node;
-                    node = temp;
-                }
-                // Caso 2: Tiene 2 hijos
-                else
-                {
-                    // Buscamos el sucesor in-order (el menor del subárbol derecho)
-                    Node* temp = node->right;
-                    while (temp->left)
-                    {
-                        temp = temp->left;
-                    }
-                    node->key = temp->key;
-                    delete_node(node->right, temp->key);
-                }
-            }
-        }
-
-        void delete_tree(Node* node)
-        {
-            if (!node) return;
-            delete_tree(node->left);
-            delete_tree(node->right);
-            delete node;
-        }
-
-    public:
-    auto get_root() const { return root; }
-        BST() : root(nullptr) {}
-        ~BST() { delete_tree(root); }
-
-        void clean_tree()
-        {
-            delete_tree(root);
-            root = nullptr;
-        }
-
-        Node* get_root() const { return root; }
-        void set_root(Node* s_root) { root = s_root; }
-
-        void insert(T key)
-        {
-            insert(root, key);
-        }
-
-        Node* find(T key)
-        {
-            return search(root, key);
-        }
-
-        void erase(T key)
-        {
-            delete_node(root, key);
-        }
-};
-*/
 #pragma once
 #include "Data_Structure.hpp"
 #include "GenBinaryNode.hpp"
+#include <vector>
 
 template <typename T>
 class BST : public DataStructure<T> {
@@ -137,25 +9,26 @@ private:
     BinaryNode<T>* root = nullptr;
     const sf::Font& font;
 
-    BinaryNode<T>* internal_insert(BinaryNode<T>* node, T value) {
-        if (!node) {
-            auto newNode = new BinaryNode<T>(value, font);
-            newNode->visual.setOpacity(0);
-            // ¡Comando activado!
-            this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.5f));
-            return newNode;
+    void perform_insert(T value) {
+        BinaryNode<T>** currPtr = &root;
+        while (*currPtr) {
+            BinaryNode<T>* curr = *currPtr;
+            if (value == curr->data) return;
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color::Red, 0.3f));
+            if (value < curr->data) currPtr = &curr->left;
+            else currPtr = &curr->right;
         }
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Red, 0.3f));
-        if (value < node->data) node->left = internal_insert(node->left, value);
-        else if (value > node->data) node->right = internal_insert(node->right, value);
-        return node;
+
+        auto newNode = new BinaryNode<T>(value, font, sf::Color::Blue);
+        newNode->visual.setOpacity(0);
+        *currPtr = newNode;
+        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.4f));
     }
 
-    BinaryNode<T>* remove_successor_logic(BinaryNode<T>* node, T key) {
+    BinaryNode<T>* remove_successor_immediate(BinaryNode<T>* node, T key) {
         if (!node) return nullptr;
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color(255, 165, 0), 0.3f));
-        if (key < node->data) node->left = remove_successor_logic(node->left, key);
-        else if (key > node->data) node->right = remove_successor_logic(node->right, key);
+        if (key < node->data) node->left = remove_successor_immediate(node->left, key);
+        else if (key > node->data) node->right = remove_successor_immediate(node->right, key);
         else {
             if (!node->left || !node->right) {
                 BinaryNode<T>* temp = node->left ? node->left : node->right;
@@ -166,16 +39,15 @@ private:
             while (temp->left) temp = temp->left;
             node->data = temp->data;
             node->visual.setString(std::to_string(node->data));
-            node->right = remove_successor_logic(node->right, temp->data);
+            node->right = remove_successor_immediate(node->right, temp->data);
         }
         return node;
     }
 
-    BinaryNode<T>* remove_predecessor_logic(BinaryNode<T>* node, T key) {
+    BinaryNode<T>* remove_predecessor_immediate(BinaryNode<T>* node, T key) {
         if (!node) return nullptr;
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color(255, 165, 0), 0.3f));
-        if (key < node->data) node->left = remove_predecessor_logic(node->left, key);
-        else if (key > node->data) node->right = remove_predecessor_logic(node->right, key);
+        if (key < node->data) node->left = remove_predecessor_immediate(node->left, key);
+        else if (key > node->data) node->right = remove_predecessor_immediate(node->right, key);
         else {
             if (!node->left || !node->right) {
                 BinaryNode<T>* temp = node->left ? node->left : node->right;
@@ -186,9 +58,28 @@ private:
             while (temp->right) temp = temp->right;
             node->data = temp->data;
             node->visual.setString(std::to_string(node->data));
-            node->left = remove_predecessor_logic(node->left, temp->data);
+            node->left = remove_predecessor_immediate(node->left, temp->data);
         }
         return node;
+    }
+
+    void highlight_search_for_delete(BinaryNode<T>* node, T key, bool useSuccessor) {
+        BinaryNode<T>* curr = node;
+        while (curr) {
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(255, 165, 0), 0.3f));
+            if (key < curr->data) curr = curr->left;
+            else if (key > curr->data) curr = curr->right;
+            else {
+                if (curr->left && curr->right) {
+                    BinaryNode<T>* rep = useSuccessor ? curr->right : curr->left;
+                    while (rep) {
+                        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&rep->visual, sf::Color::Yellow, 0.25f));
+                        rep = useSuccessor ? rep->left : rep->right;
+                    }
+                }
+                break;
+            }
+        }
     }
 
     BinaryNode<T>* search_node(BinaryNode<T>* node, T key) {
@@ -196,6 +87,7 @@ private:
         this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Cyan, 0.3f));
         if (key < node->data) return search_node(node->left, key);
         if (key > node->data) return search_node(node->right, key);
+        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Green, 0.4f));
         return node;
     }
 
@@ -206,30 +98,45 @@ private:
         delete node;
     }
 
-        void update_positions(BinaryNode<T>* node, float x, float y, float hOffset) {
+    void update_positions(BinaryNode<T>* node, float x, float y, float hOffset) {
         if (!node) return;
         node->visual.setTargetPosition(sf::Vector2f(x, y));
-        update_positions(node->left, x - hOffset, y + 80.f, hOffset / 2.2f);
-        update_positions(node->right, x + hOffset, y + 80.f, hOffset / 2.2f);
+        update_positions(node->left, x - hOffset, y + 85.f, hOffset / 2.0f);
+        update_positions(node->right, x + hOffset, y + 85.f, hOffset / 2.0f);
     }
 
     void internal_draw(sf::RenderWindow& window, BinaryNode<T>* node) {
         if (!node) return;
-        if (node->left) {
-                        sf::Color cLeft = sf::Color::White; cLeft.a = node->left->visual.getOpacity();
+        if (node->left && node->left->visual.getOpacity() > 0) {
+            sf::Color cLeft = sf::Color::White; cLeft.a = node->left->visual.getOpacity();
             sf::Color cRootL = sf::Color::Black; cRootL.a = cLeft.a;
             sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootL), sf::Vertex(node->left->visual.getPosition(), cLeft) };
             window.draw(line, 2, sf::PrimitiveType::Lines);
         }
-        if (node->right) {
-                        sf::Color cRight = sf::Color::White; cRight.a = node->right->visual.getOpacity();
+        if (node->right && node->right->visual.getOpacity() > 0) {
+            sf::Color cRight = sf::Color::White; cRight.a = node->right->visual.getOpacity();
             sf::Color cRootR = sf::Color::Black; cRootR.a = cRight.a;
             sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootR), sf::Vertex(node->right->visual.getPosition(), cRight) };
             window.draw(line, 2, sf::PrimitiveType::Lines);
         }
         internal_draw(window, node->left);
         internal_draw(window, node->right);
-        window.draw(node->visual); 
+        if (node->visual.getOpacity() > 0) {
+            window.draw(node->visual);
+        }
+    }
+
+    bool is_tree_moving(BinaryNode<T>* node) const {
+        if (!node) return false;
+        if (node->visual.isMoving()) return true;
+        return is_tree_moving(node->left) || is_tree_moving(node->right);
+    }
+
+    void update_animations(BinaryNode<T>* node, float dt) {
+        if (!node) return;
+        node->visual.update(dt);
+        update_animations(node->left, dt);
+        update_animations(node->right, dt);
     }
 
 public:
@@ -237,28 +144,55 @@ public:
     BST(const sf::Font& f) : font(f) {}
     ~BST() override { clear(); }
 
-    void insert(T value) override { root = internal_insert(root, value); }
+    void insert(T value) override {
+        this->enqueueOperation([this, value]() {
+            perform_insert(value);
+        });
+    }
 
     void remove(T value) override { remove_successor(value); }
 
-    void remove_successor(T value) { root = remove_successor_logic(root, value); }
-    void remove_predecessor(T value) { root = remove_predecessor_logic(root, value); }
-
-    void search(T value) override { search_node(root, value); }
-    void clear() override { delete_tree(root); root = nullptr; }
-        void update_animations(BinaryNode<T>* node, float dt) {
-        if (!node) return;
-        node->visual.update(dt);
-        update_animations(node->left, dt);
-        update_animations(node->right, dt);
+    void remove_successor(T value) {
+        this->enqueueOperation([this, value]() {
+            highlight_search_for_delete(root, value, true);
+            this->enqueueCommand(std::make_unique<TweenStepCommand>([this, value]() -> bool {
+                root = remove_successor_immediate(root, value);
+                return true;
+            }, 0.45f));
+        });
     }
-    void update(float dt) override { update_animations(root, dt); }
-    void draw(sf::RenderWindow& window) override { update_positions(root, 400.f, 50.f, 200.f); internal_draw(window, root); }
+
+    void remove_predecessor(T value) {
+        this->enqueueOperation([this, value]() {
+            highlight_search_for_delete(root, value, false);
+            this->enqueueCommand(std::make_unique<TweenStepCommand>([this, value]() -> bool {
+                root = remove_predecessor_immediate(root, value);
+                return true;
+            }, 0.45f));
+        });
+    }
+
+    void search(T value) override {
+        this->enqueueOperation([this, value]() {
+            search_node(root, value);
+        });
+    }
+
+    void clear() override {
+        this->clearQueues();
+        delete_tree(root);
+        root = nullptr;
+    }
+
+    void update(float dt) override {
+        update_animations(root, dt);
+        if (!is_tree_moving(root)) {
+            this->processNextOperationIfIdle();
+        }
+    }
+
+    void draw(sf::RenderWindow& window) override {
+        update_positions(root, 450.f, 60.f, 220.f);
+        internal_draw(window, root);
+    }
 };
-
-
-
-
-
-
-

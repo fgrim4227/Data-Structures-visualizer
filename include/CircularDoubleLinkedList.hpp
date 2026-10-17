@@ -1,5 +1,6 @@
 #pragma once
 #include "Data_Structure.hpp"
+#include "DoubleLinkedList.hpp"
 #include "VisualNode.hpp"
 #include <memory>
 #include <cmath>
@@ -29,9 +30,9 @@ private:
 
     void internal_draw_circular(sf::RenderWindow& window, std::shared_ptr<DLLNode<T>> node, int i) {
         if (!node || (i > 0 && node == centinel)) return;
-        if (node->next) {
+        if (node->next && node->next->visual.getOpacity() > 0 && node->visual.getOpacity() > 0) {
             sf::Color cNext = sf::Color::White; cNext.a = node->next->visual.getOpacity();
-            sf::Color cCurr = sf::Color::Black; cCurr.a = node->visual.getOpacity();
+            sf::Color cCurr = sf::Color::Black; cCurr.a = cNext.a;
             
             sf::Vector2f p1 = node->visual.getPosition();
             sf::Vector2f p2 = node->next->visual.getPosition();
@@ -48,30 +49,26 @@ private:
             }
         }
         internal_draw_circular(window, node->next, i + 1);
-        window.draw(node->visual);
+        if (node->visual.getOpacity() > 0) {
+            window.draw(node->visual);
+        }
     }
 
-public:
-    CircularDoubleLinkedList(const sf::Font& f) : font(f) {
-        centinel = std::make_shared<DLLNode<T>>(T(), font);
-        centinel->visual.setOpacity(255);
-        centinel->visual.setString("CENT");
-        centinel->visual.setPosition(sf::Vector2f(400.f, 300.f));
-        centinel->next = centinel;
-        centinel->prev = centinel;
+    bool is_list_moving(std::shared_ptr<DLLNode<T>> node, int i) const {
+        if (!node || (i > 0 && node == centinel)) return false;
+        if (node->visual.isMoving()) return true;
+        return is_list_moving(node->next, i + 1);
     }
-    ~CircularDoubleLinkedList() override { clear(); }
 
-    void insert(T value) override {
+    void perform_insert(T value) {
         auto newNode = std::make_shared<DLLNode<T>>(value, font);
         newNode->visual.setOpacity(0);
-        newNode->visual.setPosition(centinel->visual.getPosition()); 
+        newNode->visual.setSpawnPosition(centinel->visual.getPosition()); 
 
         auto last_node = centinel->prev;
-        
         auto current = centinel->next;
         while (current != centinel) {
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&current->visual, sf::Color::Red, 0.2f));
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&current->visual, sf::Color::Red, 0.25f));
             current = current->next;
         }
 
@@ -80,34 +77,63 @@ public:
         newNode->next = centinel;
         centinel->prev = newNode;
 
-        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.5f));
+        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.45f));
     }
 
-    void remove(T value) override {
+    void perform_remove(T value) {
         auto current_node = centinel->next;
-        while(current_node != centinel) {
+        while (current_node != centinel) {
             this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&current_node->visual, sf::Color(255, 165, 0), 0.3f));
-            if(current_node->data == value) {
-                auto prev_node = current_node->prev;
-                auto next_node = current_node->next;
-                prev_node->next = next_node;
-                next_node->prev = prev_node;
+            if (current_node->data == value) {
+                this->enqueueCommand(std::make_unique<TweenStepCommand>([current_node]() -> bool {
+                    auto prev_node = current_node->prev;
+                    auto next_node = current_node->next;
+                    prev_node->next = next_node;
+                    next_node->prev = prev_node;
+                    return true;
+                }, 0.45f));
                 return;
             }
             current_node = current_node->next;
         }
     }
 
+public:
+    CircularDoubleLinkedList(const sf::Font& f) : font(f) {
+        centinel = std::make_shared<DLLNode<T>>(T(), font);
+        centinel->visual.setOpacity(255);
+        centinel->visual.setString("CENT");
+        centinel->visual.setSpawnPosition(sf::Vector2f(400.f, 300.f));
+        centinel->next = centinel;
+        centinel->prev = centinel;
+    }
+    ~CircularDoubleLinkedList() override { clear(); }
+
+    void insert(T value) override {
+        this->enqueueOperation([this, value]() {
+            perform_insert(value);
+        });
+    }
+
+    void remove(T value) override {
+        this->enqueueOperation([this, value]() {
+            perform_remove(value);
+        });
+    }
+
     void search(T value) override {
-        auto current_node = centinel->next;
-        while(current_node != centinel) {
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&current_node->visual, sf::Color::Cyan, 0.3f));
-            if(current_node->data == value) return;
-            current_node = current_node->next;
-        }
+        this->enqueueOperation([this, value]() {
+            auto current_node = centinel->next;
+            while (current_node != centinel) {
+                this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&current_node->visual, sf::Color::Cyan, 0.3f));
+                if (current_node->data == value) return;
+                current_node = current_node->next;
+            }
+        });
     }
 
     void clear() override {
+        this->clearQueues();
         centinel->next = centinel;
         centinel->prev = centinel;
     }
@@ -118,11 +144,16 @@ public:
         update_animations_circular(node->next, dt, i + 1);
     }
     
-    void update(float dt) override { update_animations_circular(centinel, dt, 0); }
+    void update(float dt) override {
+        update_animations_circular(centinel, dt, 0);
+        if (!is_list_moving(centinel, 0)) {
+            this->processNextOperationIfIdle();
+        }
+    }
     
     void draw(sf::RenderWindow& window) override {
         int N = count_nodes();
-        float R = std::min(250.f, 50.f + N * 15.f); // Radio dinámico basado en N
+        float R = std::min(250.f, 50.f + N * 15.f);
         update_positions_circular(centinel, 400.f, 300.f, R, N, 0);
         internal_draw_circular(window, centinel, 0);
     }

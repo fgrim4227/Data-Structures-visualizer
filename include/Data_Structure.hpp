@@ -2,15 +2,37 @@
 #include <SFML/Graphics.hpp>
 #include <queue>
 #include <memory>
+#include <functional>
 #include "Command.hpp"
 
 template <typename T>
 class DataStructure {
 protected:
     std::queue<std::unique_ptr<VisualCommand>>* commandQueue = nullptr;
+    std::queue<std::function<void()>> operationQueue;
 
     void enqueueCommand(std::unique_ptr<VisualCommand> cmd) {
         if (commandQueue) commandQueue->push(std::move(cmd));
+    }
+
+    void enqueueOperation(std::function<void()> op) {
+        operationQueue.push(std::move(op));
+        processNextOperationIfIdle();
+    }
+
+    void processNextOperationIfIdle() {
+        while ((!commandQueue || commandQueue->empty()) && !operationQueue.empty()) {
+            auto op = std::move(operationQueue.front());
+            operationQueue.pop();
+            if (op) op();
+        }
+    }
+
+    void clearQueues() {
+        if (commandQueue) {
+            while (!commandQueue->empty()) commandQueue->pop();
+        }
+        while (!operationQueue.empty()) operationQueue.pop();
     }
 
 public:

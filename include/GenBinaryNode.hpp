@@ -9,6 +9,6 @@ struct BinaryNode {
     BinaryNode* right = nullptr;
     VisualNode visual;
 
-    BinaryNode(T val, const sf::Font& font) 
-        : data(val), visual(std::to_string(val), font) {}
+    BinaryNode(T val, const sf::Font& font, sf::Color color = sf::Color::Blue) 
+        : data(val), visual(std::to_string(val), font, 35.f, color) {}
 };
