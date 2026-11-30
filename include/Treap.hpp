@@ -1,8 +1,10 @@
 #pragma once
 #include "Data_Structure.hpp"
+#include "DrawUtils.hpp"
 #include <cstdlib>
 #include <vector>
 #include <string>
+#include <unordered_map>
 
 template <typename T>
 struct TreapNode {
@@ -15,7 +17,9 @@ struct TreapNode {
     TreapNode(T val, const sf::Font& font) 
         : data(val), 
           priority(std::rand() % 1000), 
-          visual(std::to_string(val) + "| P: " + std::to_string(priority), font, 45.f, sf::Color(200, 80, 20)) {}
+          visual(std::to_string(val), font, 40.f, sf::Color(211, 84, 0)) {
+        visual.setSubString("P:" + std::to_string(priority));
+    }
 };
 
 template <typename T>
@@ -23,6 +27,8 @@ class Treap : public DataStructure<T> {
 private:
     TreapNode<T>* root = nullptr;
     const sf::Font& font;
+    float hSpacing = 86.f;
+    float vSpacing = 100.f;
 
     void rotate_left(TreapNode<T>*& node) {
         TreapNode<T>* R = node->right;
@@ -62,41 +68,50 @@ private:
     }
 
     void perform_insert(T value) {
+        this->enqueueStatus("Insertando " + std::to_string(value) + " en Treap...");
         std::vector<TreapNode<T>**> path;
         TreapNode<T>** currPtr = &root;
 
         while (*currPtr) {
             TreapNode<T>* curr = *currPtr;
-            if (value == curr->data) return;
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color::Red, 0.3f));
+            if (value == curr->data) {
+                this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(241, 196, 15), 0.35f));
+                this->enqueueStatus("El valor " + std::to_string(value) + " ya existe.");
+                return;
+            }
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(231, 76, 60), 0.28f));
             path.push_back(currPtr);
             if (value < curr->data) currPtr = &curr->left;
             else currPtr = &curr->right;
         }
 
-        // Creamos el nodo en su posición de hoja con el color naranja original del Treap
         auto newNode = new TreapNode<T>(value, font);
         newNode->visual.setOpacity(0);
         *currPtr = newNode;
-        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.4f));
+        int prio = newNode->priority;
+        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.38f));
 
-        // Subimos por el camino haciendo las rotaciones por prioridad paso a paso con su Tween
+        // Subimos por el camino rotando por propiedad de Max-Heap (prioridad) paso a paso
         for (auto it = path.rbegin(); it != path.rend(); ++it) {
             TreapNode<T>** slot = *it;
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, slot]() -> bool {
                 TreapNode<T>*& n = *slot;
                 if (!n) return false;
                 if (n->left && n->left->priority > n->priority) {
+                    this->setStatus("Prioridad mayor: Rotacion Derecha (sube " + std::to_string(n->left->data) + ")");
                     rotate_right(n);
                     return true;
                 }
                 if (n->right && n->right->priority > n->priority) {
+                    this->setStatus("Prioridad mayor: Rotacion Izquierda (sube " + std::to_string(n->right->data) + ")");
                     rotate_left(n);
                     return true;
                 }
                 return false;
             }, 0.5f));
         }
+
+        this->enqueueStatus("Insertado " + std::to_string(value) + " (P:" + std::to_string(prio) + ").");
     }
 
     TreapNode<T>* delete_node_immediate(TreapNode<T>* node, T key) {
@@ -119,14 +134,20 @@ private:
         return merge_treaps(L, R);
     }
 
-    void highlight_path_to_key(TreapNode<T>* node, T key, sf::Color color) {
+    bool highlight_path_to_key(TreapNode<T>* node, T key, sf::Color color, bool markFoundGreen = false) {
         TreapNode<T>* curr = node;
         while (curr) {
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, color, 0.3f));
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, color, 0.28f));
             if (key < curr->data) curr = curr->left;
             else if (key > curr->data) curr = curr->right;
-            else break;
+            else {
+                if (markFoundGreen) {
+                    this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(46, 204, 113), 0.55f));
+                }
+                return true;
+            }
         }
+        return false;
     }
 
     void delete_tree(TreapNode<T>* node) {
@@ -136,26 +157,38 @@ private:
         delete node;
     }
 
-    void update_positions(TreapNode<T>* node, float x, float y, float hOffset) {
+    void assign_inorder_indices(TreapNode<T>* node, int depth, int& counter,
+                                std::unordered_map<TreapNode<T>*, std::pair<int, int>>& coords) {
         if (!node) return;
-        node->visual.setTargetPosition(sf::Vector2f(x, y));
-        update_positions(node->left, x - hOffset, y + 100.f, hOffset / 2.0f);
-        update_positions(node->right, x + hOffset, y + 100.f, hOffset / 2.0f);
+        assign_inorder_indices(node->left, depth + 1, counter, coords);
+        coords[node] = {counter++, depth};
+        assign_inorder_indices(node->right, depth + 1, counter, coords);
+    }
+
+    void update_positions() {
+        if (!root) return;
+        std::unordered_map<TreapNode<T>*, std::pair<int, int>> coords;
+        int counter = 0;
+        assign_inorder_indices(root, 0, counter, coords);
+
+        float rootIdx = static_cast<float>(coords[root].first);
+        float centerX = 760.f;
+        float startY = 100.f;
+
+        for (auto& [node, pos] : coords) {
+            float x = centerX + (static_cast<float>(pos.first) - rootIdx) * hSpacing;
+            float y = startY + static_cast<float>(pos.second) * vSpacing;
+            node->visual.setTargetPosition({x, y});
+        }
     }
 
     void internal_draw(sf::RenderWindow& window, TreapNode<T>* node) {
         if (!node) return;
         if (node->left && node->left->visual.getOpacity() > 0) {
-            sf::Color cLeft = sf::Color::White; cLeft.a = node->left->visual.getOpacity();
-            sf::Color cRootL = sf::Color::Black; cRootL.a = cLeft.a;
-            sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootL), sf::Vertex(node->left->visual.getPosition(), cLeft) };
-            window.draw(line, 2, sf::PrimitiveType::Lines);
+            DrawUtils::drawTreeEdge(window, node->visual.getPosition(), node->left->visual.getPosition(), node->left->visual.getOpacity());
         }
         if (node->right && node->right->visual.getOpacity() > 0) {
-            sf::Color cRight = sf::Color::White; cRight.a = node->right->visual.getOpacity();
-            sf::Color cRootR = sf::Color::Black; cRootR.a = cRight.a;
-            sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootR), sf::Vertex(node->right->visual.getPosition(), cRight) };
-            window.draw(line, 2, sf::PrimitiveType::Lines);
+            DrawUtils::drawTreeEdge(window, node->visual.getPosition(), node->right->visual.getPosition(), node->right->visual.getOpacity());
         }
         internal_draw(window, node->left);
         internal_draw(window, node->right);
@@ -179,6 +212,9 @@ private:
 
 public:
     auto get_root() const { return root; }
+    float& getHSpacing() { return hSpacing; }
+    float& getVSpacing() { return vSpacing; }
+
     Treap(const sf::Font& f) : font(f) {}
     ~Treap() override { clear(); }
 
@@ -192,9 +228,15 @@ public:
 
     void remove_standard(T value) {
         this->enqueueOperation([this, value]() {
-            highlight_path_to_key(root, value, sf::Color(255, 165, 0));
+            this->enqueueStatus("Buscando " + std::to_string(value) + " (Borrado Tradicional)...");
+            bool found = highlight_path_to_key(root, value, sf::Color(243, 156, 18));
+            if (!found) {
+                this->enqueueStatus("Valor " + std::to_string(value) + " no encontrado.");
+                return;
+            }
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, value]() -> bool {
                 root = delete_node_immediate(root, value);
+                this->setStatus("Eliminado " + std::to_string(value) + " (Tradicional).");
                 return true;
             }, 0.5f));
         });
@@ -202,9 +244,15 @@ public:
 
     void remove_merge_split(T value) {
         this->enqueueOperation([this, value]() {
-            highlight_path_to_key(root, value, sf::Color(255, 165, 0));
+            this->enqueueStatus("Buscando " + std::to_string(value) + " (Borrado Split/Merge)...");
+            bool found = highlight_path_to_key(root, value, sf::Color(243, 156, 18));
+            if (!found) {
+                this->enqueueStatus("Valor " + std::to_string(value) + " no encontrado.");
+                return;
+            }
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, value]() -> bool {
                 root = delete_with_merge_split_logic(root, value);
+                this->setStatus("Eliminado " + std::to_string(value) + " (Split/Merge).");
                 return true;
             }, 0.5f));
         });
@@ -212,7 +260,9 @@ public:
 
     void search(T value) override {
         this->enqueueOperation([this, value]() {
-            highlight_path_to_key(root, value, sf::Color::Cyan);
+            this->enqueueStatus("Buscando " + std::to_string(value) + "...");
+            bool found = highlight_path_to_key(root, value, sf::Color(26, 188, 156), true);
+            this->enqueueStatus(found ? ("Encontrado " + std::to_string(value) + "!") : ("Valor " + std::to_string(value) + " no encontrado."));
         });
     }
 
@@ -220,6 +270,7 @@ public:
         this->clearQueues();
         delete_tree(root);
         root = nullptr;
+        this->setStatus("Treap limpiado.");
     }
 
     void update(float dt) override {
@@ -230,7 +281,10 @@ public:
     }
 
     void draw(sf::RenderWindow& window) override {
-        update_positions(root, 480.f, 70.f, 260.f);
+        update_positions();
         internal_draw(window, root);
+        if (root && root->visual.getOpacity() > 0) {
+            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -56.f), "ROOT", font, sf::Color(211, 84, 0), root->visual.getOpacity());
+        }
     }
 };

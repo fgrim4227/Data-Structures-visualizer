@@ -1,83 +1,75 @@
-#include<fstream>
-#include<cctype>
-#include<string>
-#include<list>
-using namespace std;
-template<typename T>
-struct Reader
-{
-    string text;
-    list<T> elements;
-    bool is_word_number(string word, bool& is_decimal)
-    {
-        if(word.empty()) return empty;
-        size_t size = word.size();
-        bool coma = false;
-        for(size_t i = 0, i < size; i++)
-        {
-            if (i == 0 && (s[i] == '-' || s[i] == '+')) 
-            {
-                continue;
+#pragma once
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <cctype>
+
+template <typename T>
+struct SequenceReadResult {
+    bool success = false;
+    std::vector<T> values;
+    std::string message;
+};
+
+template <typename T>
+class FileReader {
+public:
+    static SequenceReadResult<T> loadSequence(const std::string& filename) {
+        SequenceReadResult<T> result;
+        std::vector<std::string> candidatePaths = {
+            filename,
+            "../" + filename,
+            "../../" + filename
+        };
+
+        std::ifstream file;
+        std::string openedPath;
+        for (const auto& path : candidatePaths) {
+            file.open(path);
+            if (file.is_open()) {
+                openedPath = path;
+                break;
             }
-            if(word[i] == ".")
-            {
-                if(coma) return false;
-                coma = true;
-                is_decimal = true;
-                continue;
-            }
-            if (!std::isdigit(s[i])) 
-            {
-                return false;
-            }   
+            file.clear();
         }
-        return true;
-    }
-    bool load_from_file(string route)
-    {
-        ifstream file(route);
 
-        if(!file.is_open()) return false;
-        while(file >> word)
-        {
-            bool is_decimal = false;
-            if(is_word_number(word, is_decimal))
-            {
-                if(is_decimal)
-                {
+        if (!file.is_open()) {
+            result.success = false;
+            result.message = "No se encontro: " + filename;
+            return result;
+        }
 
-                }
-                else
-                {
-                    //Enteros
+        std::string line, item;
+        while (std::getline(file, line)) {
+            for (char& c : line) {
+                if (c == ';' || c == '\t' || c == '\r' || c == '\n' || c == ' ') {
+                    c = ',';
                 }
             }
-            else
-            {
-                //Strings
+            std::stringstream ss(line);
+            while (std::getline(ss, item, ',')) {
+                item.erase(std::remove_if(item.begin(), item.end(), [](unsigned char ch) {
+                    return std::isspace(ch);
+                }), item.end());
+
+                if (!item.empty()) {
+                    try {
+                        result.values.push_back(static_cast<T>(std::stoi(item)));
+                    } catch (...) {
+                        // Ignorar tokens no numéricos
+                    }
+                }
             }
         }
-    }
-    void fill_text(string msg)
-    {
-        size_t size = msg.size();
-        string current_element = "";
-        for(size_t i = 0; i < size, i++)
-        {
-            if(msg[i] == "," || msg[i] == ";")
-            {
-                elements.push_back(static_cast<T>(current_element));
-                current_element = "";
-                continue;
-            }
-            if(msg[i] == "." && current_element.empty())
-            {
-                continue;
-            }
-            else
-            {
-                current_element.append(msg[i]);
-            }
+
+        result.success = !result.values.empty();
+        if (result.success) {
+            result.message = "Cargados " + std::to_string(result.values.size()) + " valores (" + openedPath + ")";
+        } else {
+            result.message = "Archivo vacio o sin numeros validos";
         }
+        return result;
     }
 };

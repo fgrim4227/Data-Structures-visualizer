@@ -5,14 +5,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # --- OPTIMIZACIÓN 1: Caché de compilación ---
-# Si el usuario tiene ccache instalado, las compilaciones subsecuentes serán casi instantáneas
 find_program(CCACHE_PROGRAM ccache)
 if(CCACHE_PROGRAM)
     set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
 endif()
 
 # --- OPTIMIZACIÓN 2: Configuración de Release por defecto ---
-# Si no se especifica el tipo de build, usa Release (más rápido al ejecutar, optimizado)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the type of build." FORCE)
     set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
@@ -55,7 +53,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(imgui-sfml)
 
 # 5. Configuración del Proyecto
-include_directories(include ${imgui_SOURCE_DIR}) # Añadimos imgui al include path
+include_directories(include ${imgui_SOURCE_DIR})
 file(GLOB SOURCES "src/*.cpp")
 
 add_executable(${PROJECT_NAME} main.cpp ${SOURCES})
@@ -67,5 +65,8 @@ target_link_libraries(${PROJECT_NAME}
     ImGui-SFML::ImGui-SFML
 )
 
-# Copiar assets (fuentes, etc)
+# Copiar assets y archivo de secuencia de ejemplo al directorio de compilación
 file(COPY assets DESTINATION ${CMAKE_BINARY_DIR})
+if(EXISTS "${CMAKE_SOURCE_DIR}/secuencia.txt")
+    file(COPY secuencia.txt DESTINATION ${CMAKE_BINARY_DIR})
+endif()

@@ -1,71 +1,48 @@
-# Visualizador de Estructuras de datos (por los momentos solamente árboles)
+# Visualizador Interactivo de Estructuras de Datos
 
-Este proyecto es una herramienta educativa e interactiva escrita en **C++20** que permite visualizar el comportamiento de múltiples estructuras de datos en tiempo real. Utiliza la librería **SFML 3** para el renderizado gráfico, **ImGui** para la interfaz, y una arquitectura limpia orientada a la manipulación directa de memoria.
+Herramienta educativa e interactiva escrita en **C++20** que permite visualizar paso a paso el funcionamiento de **10 estructuras de datos** (árboles y estructuras lineales) en tiempo real. Utiliza **SFML 3** para el renderizado gráfico 2D, **ImGui** para la interfaz de control, y una arquitectura modular basada en los patrones **State**, **Command** y un motor de interpolación (**Tweens**).
 
-## Características
-- **Múltiples Estructuras**: Soporte para Árbol Binario de Búsqueda (BST), Árbol AVL (Auto-balanceado), Treap y Listas Doblemente Enlazadas.
-- **Visualización Dinámica**: Navegación en un lienzo 2D infinito (click derecho para arrastrar, rueda del ratón para hacer zoom).
-- **Interacción en Tiempo Real**: Inserción y eliminación de nodos a través de una interfaz gráfica lateral interactiva.
-- **Compilación Automatizada**: Configurado con CMake y FetchContent para gestionar SFML e ImGui automáticamente sin instalaciones manuales pesadas.
+## Estructuras Soportadas
+
+### Estructuras No Lineales (Árboles)
+- **Binary Search Tree (BST)**: Inserción, búsqueda, borrado por sucesor y por predecesor in-order, layout automático sin solapamientos y sliders de espaciado.
+- **AVL Tree (Auto-balanceado)**: Muestra altura (`h`) y factor de balance (`bf`) en cada nodo, animando paso a paso rotaciones simples (`LL`, `RR`) y dobles (`LR`, `RL`).
+- **Treap (Tree + Heap)**: Claves + prioridades aleatorias (`P`), rotaciones por prioridad paso a paso y dos modos de borrado (*Tradicional/Merge* y *Split/Merge*).
+- **BST en Arreglo (BST Array)**: Vista dual sincronizada que dibuja simultáneamente el árbol binario (`[i]`) y su representación contigua en memoria (`izq = 2i+1`, `der = 2i+2`), iluminando ambos en paralelo.
+
+### Estructuras Lineales
+- **Arreglo Dinámico (`DynamicArray`)**: Memoria contigua con índices, visualización de `Size` vs `Capacity`, redimensionamiento automático al llenarse, inserción/borrado por índice o valor y búsqueda lineal.
+- **Pila (`Stack` - LIFO)**: Contenedor vertical con indicador dinámico `TOP`, animaciones de `Push`, `Pop`, `Peek` y búsqueda.
+- **Cola (`Queue` - FIFO)**: Riel horizontal con indicadores `FRONT` y `REAR`, animaciones de `Enqueue`, `Dequeue` con desplazamiento suave, `Peek` y búsqueda.
+- **Lista Simplemente Enlazada (`SingleLinkedList`)**: Flechas direccionales, etiqueta `HEAD`, símbolo eléctrico de **Tierra (`NULL`)** al final, `Push Back`, `Push Front`, `Pop Front`, borrado por valor y búsqueda.
+- **Lista Doblemente Enlazada (`DoubleLinkedList`)**: Flechas bidireccionales paralelas (`next`/`prev`), etiquetas `HEAD`/`TAIL` y extremos a `NULL`.
+- **Lista Doblemente Enlazada Circular (`CircularDoubleLinkedList`)**: Disposición en anillo **antihorario** con trigonometría (`cos`/`sin`), nodo centinela `CENT` siempre visible (con auto-enlace cuando está vacía) y flechas bidireccionales cerrando el ciclo.
+
+## Características Principales
+- **Animaciones Sincronizadas**: Cola de operaciones (`operationQueue`) + cola de comandos (`commandQueue`) + `TweenStepCommand` para que cada inserción, búsqueda, borrado y rotación termine limpiamente antes de iniciar la siguiente.
+- **Controles de Reproducción**: Control de velocidad (`0.25x` a `3.0x`), pausa/reanudación, estado en vivo de la operación y botón de centrado de cámara.
+- **Lienzo 2D Interactivo**: Cuadrícula de fondo, zoom con la rueda del ratón y paneo con click derecho + arrastrar.
+- **Carga Masiva y Pruebas Rápidas**: Botón para insertar 5 valores aleatorios y cargador de archivos `.txt` separados por comas, punto y coma o espacios (incluye `secuencia.txt`).
+
+## Arquitectura del Código
+- `include/Visualizer.hpp` & `include/State.hpp`: Máquina de estados finitos (FSM) que desacopla cada estructura en su propio `*State.hpp` dentro de `include/States/`.
+- `include/Data_Structure.hpp` & `include/Command.hpp`: Interfaz base polimórfica y comandos (`HighlightNodeCommand`, `FadeInCommand`, `FadeOutCommand`, `ActionCommand`, `TweenStepCommand`).
+- `include/VisualNode.hpp` & `src/VisualNode.cpp`: Nodos visuales circulares y rectangulares con interpolación suave (*Lerp/Tween*), opacidad y sub-etiquetas.
+- `include/DrawUtils.hpp`, `include/CameraController.hpp`, `include/UIUtils.hpp`, `include/File_reader.hpp`: Utilidades reutilizables de renderizado, cámara, tema oscuro de ImGui y lectura de secuencias.
 
 ## Requisitos Técnicos
-- **Compilador**: Compatible con C++20 (GCC 11+, Clang 13+, MSVC 19.30+).
-- **Sistema de Construcción**: CMake 3.20 o superior.
-- **Librerías**: SFML 3.0.0 e ImGui (descargadas automáticamente por el script de CMake).
-- **Dependencias del Sistema (Linux)**:
-  Para compilar SFML 3 en distribuciones basadas en Ubuntu/Debian, es necesario instalar las librerías de desarrollo de gráficos y ventanas:
+- **Compilador**: C++20 (GCC 11+, Clang 13+, MSVC 19.30+).
+- **CMake**: 3.20 o superior.
+- **Dependencias en Linux (Ubuntu/Debian)**:
   ```bash
-  sudo apt update && sudo apt install -y libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev libgl1-mesa-dev libfreetype6-dev    
-    ```
+  sudo apt update && sudo apt install -y libx11-dev libxrandr-dev libxcursor-dev libxi-dev libudev-dev libgl1-mesa-dev libfreetype6-dev
+  ```
 
-## Instalación y Uso
-
-### 1. Clonar el repositorio
+## Compilación y Ejecución
 
 ```bash
-git clone https://github.com/fgrim4227/Data-Structures-visualizer.git
-cd Data-Structures-visualizer
-
-```
-
-### 2. Compilar el proyecto
-
-Al utilizar `FetchContent`, la primera compilación descargará y construirá SFML e ImGui desde cero. Para que este proceso sea rápido, **se recomienda usar Ninja**.
-
-#### Opción A: Compilación Ultra Rápida (Recomendada)
-
-Para reducir drásticamente el tiempo de compilación (de minutos a segundos), instala el sistema de construcción `Ninja` y `ccache`.
-
-**Instalación de herramientas (Ubuntu/Debian):**
-
-```bash
-sudo apt install ninja-build ccache
-
-```
-
-**Compilación:**
-
-```bash
-mkdir build && cd build
-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release .. && ninja
-
-```
-
-#### Opción B: Compilación Estándar
-
-Si no deseas instalar herramientas adicionales, puedes usar el método tradicional con `make`, pero asegúrate de utilizar el flag `-j` seguido del número de núcleos de tu procesador para paralelizar el trabajo.
-
-```bash
-mkdir build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release .. && cmake --build . -j4
-
-```
-
-### 3. Ejecutar
-
-Una vez compilado, puedes iniciar el visualizador desde la carpeta `build`:
-
-```bash
+mkdir -p build && cd build
+cmake -DCMAKE_BUILD_TYPE=Release ..
+cmake --build . -j6
 ./VisualizadorEstructuras
-
 ```

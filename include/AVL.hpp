@@ -1,18 +1,42 @@
 #pragma once
 #include "Data_Structure.hpp"
 #include "GenBinaryNode.hpp"
+#include "DrawUtils.hpp"
 #include <algorithm>
 #include <vector>
+#include <unordered_map>
 
 template <typename T>
 class AVL : public DataStructure<T> {
 private:
     BinaryNode<T>* root = nullptr;
     const sf::Font& font;
+    float hSpacing = 76.f;
+    float vSpacing = 95.f;
 
-    int get_height(BinaryNode<T>* node) { return node ? node->height : 0; }
-    int get_balance(BinaryNode<T>* node) { return node ? get_height(node->right) - get_height(node->left) : 0; }
-    void update_height(BinaryNode<T>* node) { if (node) node->height = 1 + std::max(get_height(node->left), get_height(node->right)); }
+    int get_height(BinaryNode<T>* node) const { return node ? node->height : 0; }
+    int get_balance(BinaryNode<T>* node) const { return node ? get_height(node->right) - get_height(node->left) : 0; }
+
+    void refresh_node_label(BinaryNode<T>* node) {
+        if (!node) return;
+        int bf = get_balance(node);
+        node->visual.setSubString("h:" + std::to_string(node->height) + " bf:" + std::to_string(bf));
+    }
+
+    void refresh_all_labels(BinaryNode<T>* node) {
+        if (!node) return;
+        refresh_all_labels(node->left);
+        refresh_all_labels(node->right);
+        node->height = 1 + std::max(get_height(node->left), get_height(node->right));
+        refresh_node_label(node);
+    }
+
+    void update_height(BinaryNode<T>* node) {
+        if (node) {
+            node->height = 1 + std::max(get_height(node->left), get_height(node->right));
+            refresh_node_label(node);
+        }
+    }
 
     void rotate_left(BinaryNode<T>*& node) {
         BinaryNode<T>* R = node->right;
@@ -35,6 +59,7 @@ private:
     void enqueue_rebalance_steps(const std::vector<BinaryNode<T>**>& path) {
         for (auto it = path.rbegin(); it != path.rend(); ++it) {
             BinaryNode<T>** slot = *it;
+
             // Paso 1: Rotación interna si es caso Izquierda-Derecha (LR) o Derecha-Izquierda (RL)
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, slot]() -> bool {
                 BinaryNode<T>* n = *slot;
@@ -42,69 +67,74 @@ private:
                 update_height(n);
                 int balance = get_balance(n);
                 if (balance < -1 && get_balance(n->left) > 0) {
+                    this->setStatus("Rotacion Doble (LR): Giro Izquierdo en " + std::to_string(n->left->data));
                     rotate_left(n->left);
+                    refresh_all_labels(root);
                     return true;
                 }
                 if (balance > 1 && get_balance(n->right) < 0) {
+                    this->setStatus("Rotacion Doble (RL): Giro Derecho en " + std::to_string(n->right->data));
                     rotate_right(n->right);
+                    refresh_all_labels(root);
                     return true;
                 }
                 return false;
             }, 0.5f));
 
-            // Paso 2: Rotación principal en el subárbol actual
+            // Paso 2: Rotación principal (LL o RR)
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, slot]() -> bool {
                 BinaryNode<T>*& n = *slot;
                 if (!n) return false;
                 update_height(n);
                 int balance = get_balance(n);
                 if (balance < -1) {
+                    this->setStatus("Rotacion Derecha en " + std::to_string(n->data));
                     rotate_right(n);
+                    refresh_all_labels(root);
                     return true;
                 }
                 if (balance > 1) {
+                    this->setStatus("Rotacion Izquierda en " + std::to_string(n->data));
                     rotate_left(n);
+                    refresh_all_labels(root);
                     return true;
                 }
+                refresh_node_label(n);
                 return false;
             }, 0.5f));
         }
     }
 
     void perform_insert(T key) {
+        this->enqueueStatus("Insertando " + std::to_string(key) + " en AVL...");
         std::vector<BinaryNode<T>**> path;
         BinaryNode<T>** currPtr = &root;
 
         while (*currPtr) {
             BinaryNode<T>* curr = *currPtr;
-            if (key == curr->data) return;
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color::Red, 0.3f));
+            if (key == curr->data) {
+                this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(241, 196, 15), 0.35f));
+                this->enqueueStatus("El valor " + std::to_string(key) + " ya existe.");
+                return;
+            }
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(231, 76, 60), 0.28f));
             path.push_back(currPtr);
             if (key < curr->data) currPtr = &curr->left;
             else currPtr = &curr->right;
         }
 
-        // Color morado original del AVL: sf::Color(120, 40, 200)
-        auto newNode = new BinaryNode<T>(key, font, sf::Color(120, 40, 200));
+        // Color morado distintivo del AVL
+        auto newNode = new BinaryNode<T>(key, font, sf::Color(142, 68, 173));
+        newNode->visual.setSubString("h:1 bf:0");
         newNode->visual.setOpacity(0);
         *currPtr = newNode;
-        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.4f));
+        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.38f));
 
-        // Encolamos las rotaciones de balanceo paso a paso DESPUÉS de que el nodo aparece
         enqueue_rebalance_steps(path);
-    }
-
-    void balance_sub_tree_immediate(BinaryNode<T>*& node) {
-        if (!node) return;
-        update_height(node);
-        int balance = get_balance(node);
-        if (balance < -1) {
-            if (get_balance(node->left) > 0) rotate_left(node->left);
-            rotate_right(node);
-        } else if (balance > 1) {
-            if (get_balance(node->right) < 0) rotate_right(node->right);
-            rotate_left(node);
-        }
+        this->enqueueCommand(std::make_unique<ActionCommand>([this, key]() {
+            refresh_all_labels(root);
+            this->setStatus("Insertado " + std::to_string(key) + " (AVL balanceado).");
+        }));
     }
 
     void internal_delete_no_balance(BinaryNode<T>*& node, T key) {
@@ -152,10 +182,11 @@ private:
     }
 
     void perform_delete(T key) {
+        this->enqueueStatus("Buscando " + std::to_string(key) + " para borrar...");
         BinaryNode<T>* curr = root;
         bool found = false;
         while (curr) {
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(255, 165, 0), 0.3f));
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(243, 156, 18), 0.28f));
             if (key < curr->data) curr = curr->left;
             else if (key > curr->data) curr = curr->right;
             else {
@@ -163,24 +194,32 @@ private:
                 if (curr->left && curr->right) {
                     BinaryNode<T>* succ = curr->right;
                     while (succ) {
-                        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&succ->visual, sf::Color::Yellow, 0.25f));
+                        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&succ->visual, sf::Color(241, 196, 15), 0.25f));
                         succ = succ->left;
                     }
                 }
                 break;
             }
         }
-        if (!found) return;
+        if (!found) {
+            this->enqueueStatus("Valor " + std::to_string(key) + " no encontrado.");
+            return;
+        }
 
         std::vector<BinaryNode<T>**> path;
         collect_rebalance_path_for_key(&root, key, path);
 
         this->enqueueCommand(std::make_unique<TweenStepCommand>([this, key]() -> bool {
             internal_delete_no_balance(root, key);
+            refresh_all_labels(root);
             return true;
         }, 0.45f));
 
         enqueue_rebalance_steps(path);
+        this->enqueueCommand(std::make_unique<ActionCommand>([this, key]() {
+            refresh_all_labels(root);
+            this->setStatus("Eliminado " + std::to_string(key) + " (AVL balanceado).");
+        }));
     }
 
     void delete_tree(BinaryNode<T>* node) {
@@ -190,26 +229,38 @@ private:
         delete node;
     }
 
-    void update_positions(BinaryNode<T>* node, float x, float y, float hOffset) {
+    void assign_inorder_indices(BinaryNode<T>* node, int depth, int& counter,
+                                std::unordered_map<BinaryNode<T>*, std::pair<int, int>>& coords) {
         if (!node) return;
-        node->visual.setTargetPosition(sf::Vector2f(x, y));
-        update_positions(node->left, x - hOffset, y + 85.f, hOffset / 2.0f);
-        update_positions(node->right, x + hOffset, y + 85.f, hOffset / 2.0f);
+        assign_inorder_indices(node->left, depth + 1, counter, coords);
+        coords[node] = {counter++, depth};
+        assign_inorder_indices(node->right, depth + 1, counter, coords);
+    }
+
+    void update_positions() {
+        if (!root) return;
+        std::unordered_map<BinaryNode<T>*, std::pair<int, int>> coords;
+        int counter = 0;
+        assign_inorder_indices(root, 0, counter, coords);
+
+        float rootIdx = static_cast<float>(coords[root].first);
+        float centerX = 760.f;
+        float startY = 100.f;
+
+        for (auto& [node, pos] : coords) {
+            float x = centerX + (static_cast<float>(pos.first) - rootIdx) * hSpacing;
+            float y = startY + static_cast<float>(pos.second) * vSpacing;
+            node->visual.setTargetPosition({x, y});
+        }
     }
 
     void internal_draw(sf::RenderWindow& window, BinaryNode<T>* node) {
         if (!node) return;
         if (node->left && node->left->visual.getOpacity() > 0) {
-            sf::Color cLeft = sf::Color::White; cLeft.a = node->left->visual.getOpacity();
-            sf::Color cRootL = sf::Color::Black; cRootL.a = cLeft.a;
-            sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootL), sf::Vertex(node->left->visual.getPosition(), cLeft) };
-            window.draw(line, 2, sf::PrimitiveType::Lines);
+            DrawUtils::drawTreeEdge(window, node->visual.getPosition(), node->left->visual.getPosition(), node->left->visual.getOpacity());
         }
         if (node->right && node->right->visual.getOpacity() > 0) {
-            sf::Color cRight = sf::Color::White; cRight.a = node->right->visual.getOpacity();
-            sf::Color cRootR = sf::Color::Black; cRootR.a = cRight.a;
-            sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootR), sf::Vertex(node->right->visual.getPosition(), cRight) };
-            window.draw(line, 2, sf::PrimitiveType::Lines);
+            DrawUtils::drawTreeEdge(window, node->visual.getPosition(), node->right->visual.getPosition(), node->right->visual.getOpacity());
         }
         internal_draw(window, node->left);
         internal_draw(window, node->right);
@@ -231,17 +282,25 @@ private:
         update_animations(node->right, dt);
     }
 
-    BinaryNode<T>* search_node(BinaryNode<T>* node, T key) {
-        if (!node) return nullptr;
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Cyan, 0.3f));
-        if (key < node->data) return search_node(node->left, key);
-        if (key > node->data) return search_node(node->right, key);
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Green, 0.4f));
-        return node;
+    void search_node(BinaryNode<T>* node, T key) {
+        if (!node) {
+            this->enqueueStatus("Valor " + std::to_string(key) + " no encontrado.");
+            return;
+        }
+        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color(26, 188, 156), 0.28f));
+        if (key < node->data) search_node(node->left, key);
+        else if (key > node->data) search_node(node->right, key);
+        else {
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color(46, 204, 113), 0.55f));
+            this->enqueueStatus("Encontrado " + std::to_string(key) + "!");
+        }
     }
 
 public:
     auto get_root() const { return root; }
+    float& getHSpacing() { return hSpacing; }
+    float& getVSpacing() { return vSpacing; }
+
     AVL(const sf::Font& f) : font(f) {}
     ~AVL() override { clear(); }
 
@@ -259,6 +318,7 @@ public:
 
     void search(T value) override {
         this->enqueueOperation([this, value]() {
+            this->enqueueStatus("Buscando " + std::to_string(value) + "...");
             search_node(root, value);
         });
     }
@@ -267,6 +327,7 @@ public:
         this->clearQueues();
         delete_tree(root);
         root = nullptr;
+        this->setStatus("AVL limpiado.");
     }
 
     void update(float dt) override {
@@ -277,7 +338,10 @@ public:
     }
 
     void draw(sf::RenderWindow& window) override {
-        update_positions(root, 450.f, 60.f, 220.f);
+        update_positions();
         internal_draw(window, root);
+        if (root && root->visual.getOpacity() > 0) {
+            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -52.f), "ROOT", font, sf::Color(142, 68, 173), root->visual.getOpacity());
+        }
     }
 };

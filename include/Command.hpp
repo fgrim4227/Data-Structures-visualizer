@@ -60,7 +60,7 @@ public:
         }
 
         elapsedTime += dt;
-        float progress = elapsedTime / duration;
+        float progress = (duration > 0.f) ? (elapsedTime / duration) : 1.0f;
         
         if (progress >= 1.0f) {
             node->setOpacity(255);
@@ -68,6 +68,36 @@ public:
         }
 
         node->setOpacity(static_cast<std::uint8_t>(255 * progress));
+        return false;
+    }
+};
+
+class FadeOutCommand : public VisualCommand {
+private:
+    VisualNode* node;
+    float duration;
+    float elapsedTime;
+    bool started = false;
+
+public:
+    FadeOutCommand(VisualNode* n, float time) 
+        : node(n), duration(time), elapsedTime(0.0f) {}
+
+    bool execute(float dt) override {
+        if (!node) return true;
+        if (!started) {
+            started = true;
+        }
+
+        elapsedTime += dt;
+        float progress = (duration > 0.f) ? (elapsedTime / duration) : 1.0f;
+        
+        if (progress >= 1.0f) {
+            node->setOpacity(0);
+            return true;
+        }
+
+        node->setOpacity(static_cast<std::uint8_t>(255 * (1.0f - progress)));
         return false;
     }
 };

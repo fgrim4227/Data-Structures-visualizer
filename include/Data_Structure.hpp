@@ -3,6 +3,7 @@
 #include <queue>
 #include <memory>
 #include <functional>
+#include <string>
 #include "Command.hpp"
 
 template <typename T>
@@ -10,6 +11,17 @@ class DataStructure {
 protected:
     std::queue<std::unique_ptr<VisualCommand>>* commandQueue = nullptr;
     std::queue<std::function<void()>> operationQueue;
+    std::string statusMessage = "Listo";
+
+    void setStatus(const std::string& msg) {
+        statusMessage = msg;
+    }
+
+    void enqueueStatus(const std::string& msg) {
+        enqueueCommand(std::make_unique<ActionCommand>([this, msg]() {
+            statusMessage = msg;
+        }, 0.0f));
+    }
 
     void enqueueCommand(std::unique_ptr<VisualCommand> cmd) {
         if (commandQueue) commandQueue->push(std::move(cmd));
@@ -41,6 +53,9 @@ public:
     void setCommandQueue(std::queue<std::unique_ptr<VisualCommand>>* queue) {
         commandQueue = queue;
     }
+
+    const std::string& getStatus() const { return statusMessage; }
+    size_t getPendingOperationsCount() const { return operationQueue.size(); }
 
     virtual void insert(T value) = 0;
     virtual void remove(T value) = 0; 

@@ -1,28 +1,38 @@
 #pragma once
 #include "Data_Structure.hpp"
 #include "GenBinaryNode.hpp"
+#include "DrawUtils.hpp"
 #include <vector>
+#include <unordered_map>
 
 template <typename T>
 class BST : public DataStructure<T> {
 private:
     BinaryNode<T>* root = nullptr;
     const sf::Font& font;
+    float hSpacing = 72.f;
+    float vSpacing = 90.f;
 
     void perform_insert(T value) {
+        this->enqueueStatus("Buscando posicion para insertar " + std::to_string(value) + "...");
         BinaryNode<T>** currPtr = &root;
         while (*currPtr) {
             BinaryNode<T>* curr = *currPtr;
-            if (value == curr->data) return;
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color::Red, 0.3f));
+            if (value == curr->data) {
+                this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(241, 196, 15), 0.35f));
+                this->enqueueStatus("El valor " + std::to_string(value) + " ya existe en el BST.");
+                return;
+            }
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(231, 76, 60), 0.28f));
             if (value < curr->data) currPtr = &curr->left;
             else currPtr = &curr->right;
         }
 
-        auto newNode = new BinaryNode<T>(value, font, sf::Color::Blue);
+        auto newNode = new BinaryNode<T>(value, font, sf::Color(46, 134, 222));
         newNode->visual.setOpacity(0);
         *currPtr = newNode;
-        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.4f));
+        this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.38f));
+        this->enqueueStatus("Insertado " + std::to_string(value) + " en el BST.");
     }
 
     BinaryNode<T>* remove_successor_immediate(BinaryNode<T>* node, T key) {
@@ -63,32 +73,38 @@ private:
         return node;
     }
 
-    void highlight_search_for_delete(BinaryNode<T>* node, T key, bool useSuccessor) {
+    bool highlight_search_for_delete(BinaryNode<T>* node, T key, bool useSuccessor) {
         BinaryNode<T>* curr = node;
         while (curr) {
-            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(255, 165, 0), 0.3f));
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&curr->visual, sf::Color(243, 156, 18), 0.28f));
             if (key < curr->data) curr = curr->left;
             else if (key > curr->data) curr = curr->right;
             else {
                 if (curr->left && curr->right) {
                     BinaryNode<T>* rep = useSuccessor ? curr->right : curr->left;
                     while (rep) {
-                        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&rep->visual, sf::Color::Yellow, 0.25f));
+                        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&rep->visual, sf::Color(241, 196, 15), 0.25f));
                         rep = useSuccessor ? rep->left : rep->right;
                     }
                 }
-                break;
+                return true;
             }
         }
+        return false;
     }
 
-    BinaryNode<T>* search_node(BinaryNode<T>* node, T key) {
-        if (!node) return nullptr;
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Cyan, 0.3f));
-        if (key < node->data) return search_node(node->left, key);
-        if (key > node->data) return search_node(node->right, key);
-        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color::Green, 0.4f));
-        return node;
+    void search_node(BinaryNode<T>* node, T key) {
+        if (!node) {
+            this->enqueueStatus("Valor " + std::to_string(key) + " no encontrado.");
+            return;
+        }
+        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color(26, 188, 156), 0.28f));
+        if (key < node->data) search_node(node->left, key);
+        else if (key > node->data) search_node(node->right, key);
+        else {
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(&node->visual, sf::Color(46, 204, 113), 0.55f));
+            this->enqueueStatus("Encontrado " + std::to_string(key) + "!");
+        }
     }
 
     void delete_tree(BinaryNode<T>* node) {
@@ -98,26 +114,38 @@ private:
         delete node;
     }
 
-    void update_positions(BinaryNode<T>* node, float x, float y, float hOffset) {
+    void assign_inorder_indices(BinaryNode<T>* node, int depth, int& counter,
+                                std::unordered_map<BinaryNode<T>*, std::pair<int, int>>& coords) {
         if (!node) return;
-        node->visual.setTargetPosition(sf::Vector2f(x, y));
-        update_positions(node->left, x - hOffset, y + 85.f, hOffset / 2.0f);
-        update_positions(node->right, x + hOffset, y + 85.f, hOffset / 2.0f);
+        assign_inorder_indices(node->left, depth + 1, counter, coords);
+        coords[node] = {counter++, depth};
+        assign_inorder_indices(node->right, depth + 1, counter, coords);
+    }
+
+    void update_positions() {
+        if (!root) return;
+        std::unordered_map<BinaryNode<T>*, std::pair<int, int>> coords;
+        int counter = 0;
+        assign_inorder_indices(root, 0, counter, coords);
+
+        float rootIdx = static_cast<float>(coords[root].first);
+        float centerX = 760.f;
+        float startY = 100.f;
+
+        for (auto& [node, pos] : coords) {
+            float x = centerX + (static_cast<float>(pos.first) - rootIdx) * hSpacing;
+            float y = startY + static_cast<float>(pos.second) * vSpacing;
+            node->visual.setTargetPosition({x, y});
+        }
     }
 
     void internal_draw(sf::RenderWindow& window, BinaryNode<T>* node) {
         if (!node) return;
         if (node->left && node->left->visual.getOpacity() > 0) {
-            sf::Color cLeft = sf::Color::White; cLeft.a = node->left->visual.getOpacity();
-            sf::Color cRootL = sf::Color::Black; cRootL.a = cLeft.a;
-            sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootL), sf::Vertex(node->left->visual.getPosition(), cLeft) };
-            window.draw(line, 2, sf::PrimitiveType::Lines);
+            DrawUtils::drawTreeEdge(window, node->visual.getPosition(), node->left->visual.getPosition(), node->left->visual.getOpacity());
         }
         if (node->right && node->right->visual.getOpacity() > 0) {
-            sf::Color cRight = sf::Color::White; cRight.a = node->right->visual.getOpacity();
-            sf::Color cRootR = sf::Color::Black; cRootR.a = cRight.a;
-            sf::Vertex line[] = { sf::Vertex(node->visual.getPosition(), cRootR), sf::Vertex(node->right->visual.getPosition(), cRight) };
-            window.draw(line, 2, sf::PrimitiveType::Lines);
+            DrawUtils::drawTreeEdge(window, node->visual.getPosition(), node->right->visual.getPosition(), node->right->visual.getOpacity());
         }
         internal_draw(window, node->left);
         internal_draw(window, node->right);
@@ -141,6 +169,9 @@ private:
 
 public:
     auto get_root() const { return root; }
+    float& getHSpacing() { return hSpacing; }
+    float& getVSpacing() { return vSpacing; }
+
     BST(const sf::Font& f) : font(f) {}
     ~BST() override { clear(); }
 
@@ -154,9 +185,15 @@ public:
 
     void remove_successor(T value) {
         this->enqueueOperation([this, value]() {
-            highlight_search_for_delete(root, value, true);
+            this->enqueueStatus("Buscando " + std::to_string(value) + " para borrar (Sucesor)...");
+            bool found = highlight_search_for_delete(root, value, true);
+            if (!found) {
+                this->enqueueStatus("Valor " + std::to_string(value) + " no encontrado.");
+                return;
+            }
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, value]() -> bool {
                 root = remove_successor_immediate(root, value);
+                this->setStatus("Eliminado " + std::to_string(value) + " (Sucesor).");
                 return true;
             }, 0.45f));
         });
@@ -164,9 +201,15 @@ public:
 
     void remove_predecessor(T value) {
         this->enqueueOperation([this, value]() {
-            highlight_search_for_delete(root, value, false);
+            this->enqueueStatus("Buscando " + std::to_string(value) + " para borrar (Predecesor)...");
+            bool found = highlight_search_for_delete(root, value, false);
+            if (!found) {
+                this->enqueueStatus("Valor " + std::to_string(value) + " no encontrado.");
+                return;
+            }
             this->enqueueCommand(std::make_unique<TweenStepCommand>([this, value]() -> bool {
                 root = remove_predecessor_immediate(root, value);
+                this->setStatus("Eliminado " + std::to_string(value) + " (Predecesor).");
                 return true;
             }, 0.45f));
         });
@@ -174,6 +217,7 @@ public:
 
     void search(T value) override {
         this->enqueueOperation([this, value]() {
+            this->enqueueStatus("Buscando " + std::to_string(value) + "...");
             search_node(root, value);
         });
     }
@@ -182,6 +226,7 @@ public:
         this->clearQueues();
         delete_tree(root);
         root = nullptr;
+        this->setStatus("BST limpiado.");
     }
 
     void update(float dt) override {
@@ -192,7 +237,10 @@ public:
     }
 
     void draw(sf::RenderWindow& window) override {
-        update_positions(root, 450.f, 60.f, 220.f);
+        update_positions();
         internal_draw(window, root);
+        if (root && root->visual.getOpacity() > 0) {
+            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -52.f), "ROOT", font, sf::Color(46, 134, 222), root->visual.getOpacity());
+        }
     }
 };

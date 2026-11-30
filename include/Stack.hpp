@@ -1,0 +1,188 @@
+#pragma once
+#include "Data_Structure.hpp"
+#include "DrawUtils.hpp"
+#include <vector>
+#include <memory>
+#include <string>
+
+template <typename T>
+class Stack : public DataStructure<T> {
+private:
+    struct StackItem {
+        T data;
+        std::unique_ptr<VisualNode> visual;
+    };
+
+    std::vector<StackItem> items;
+    const sf::Font& font;
+
+    float baseX = 760.f;
+    float baseY = 580.f;
+    float itemH = 54.f;
+    float itemW = 136.f;
+    float gap = 8.f;
+
+    sf::Vector2f slotPosition(size_t index) const {
+        return {baseX, baseY - static_cast<float>(index) * (itemH + gap) - itemH / 2.f};
+    }
+
+    void perform_push(T value) {
+        this->enqueueStatus("Push " + std::to_string(value) + " al tope (TOP)...");
+        StackItem item;
+        item.data = value;
+        item.visual = std::make_unique<VisualNode>(std::to_string(value), font, sf::Vector2f(itemW, itemH), sf::Color(192, 57, 43));
+        sf::Vector2f target = slotPosition(items.size());
+        item.visual->setSpawnPosition({target.x, target.y - 110.f});
+        item.visual->setTargetPosition(target);
+        item.visual->setOpacity(0);
+        VisualNode* ptr = item.visual.get();
+        items.push_back(std::move(item));
+
+        this->enqueueCommand(std::make_unique<FadeInCommand>(ptr, 0.35f));
+        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(ptr, sf::Color(46, 204, 113), 0.25f));
+        this->enqueueStatus("Push " + std::to_string(value) + " completado. Tamano: " + std::to_string(items.size()));
+    }
+
+    void perform_pop() {
+        if (items.empty()) {
+            this->enqueueStatus("Stack Underflow: la pila esta vacia.");
+            return;
+        }
+        T topVal = items.back().data;
+        VisualNode* topVis = items.back().visual.get();
+        this->enqueueStatus("Pop " + std::to_string(topVal) + " desde TOP...");
+        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(topVis, sf::Color(243, 156, 18), 0.3f));
+        this->enqueueCommand(std::make_unique<ActionCommand>([topVis]() {
+            if (topVis) topVis->setTargetPosition(topVis->getPosition() + sf::Vector2f(0.f, -110.f));
+        }, 0.0f));
+        this->enqueueCommand(std::make_unique<FadeOutCommand>(topVis, 0.32f));
+        this->enqueueCommand(std::make_unique<ActionCommand>([this, topVal]() {
+            if (!items.empty()) items.pop_back();
+            this->setStatus("Pop " + std::to_string(topVal) + " completado. Tamano: " + std::to_string(items.size()));
+        }, 0.0f));
+    }
+
+    void perform_peek() {
+        if (items.empty()) {
+            this->enqueueStatus("La pila esta vacia.");
+            return;
+        }
+        T topVal = items.back().data;
+        this->enqueueStatus("Peek TOP = " + std::to_string(topVal));
+        this->enqueueCommand(std::make_unique<HighlightNodeCommand>(items.back().visual.get(), sf::Color(46, 204, 113), 0.55f));
+    }
+
+    void perform_search(T value) {
+        if (items.empty()) {
+            this->enqueueStatus("La pila esta vacia.");
+            return;
+        }
+        this->enqueueStatus("Buscando " + std::to_string(value) + " desde TOP hacia abajo...");
+        for (int i = static_cast<int>(items.size()) - 1; i >= 0; --i) {
+            this->enqueueCommand(std::make_unique<HighlightNodeCommand>(items[i].visual.get(), sf::Color(26, 188, 156), 0.25f));
+            if (items[i].data == value) {
+                this->enqueueCommand(std::make_unique<HighlightNodeCommand>(items[i].visual.get(), sf::Color(46, 204, 113), 0.55f));
+                this->enqueueStatus("Encontrado " + std::to_string(value) + " (profundidad " + std::to_string(items.size() - 1 - i) + " desde TOP)!");
+                return;
+            }
+        }
+        this->enqueueStatus("Valor " + std::to_string(value) + " no encontrado en la pila.");
+    }
+
+    bool is_moving() const {
+        for (const auto& item : items) {
+            if (item.visual && item.visual->isMoving()) return true;
+        }
+        return false;
+    }
+
+public:
+    size_t getSize() const { return items.size(); }
+
+    Stack(const sf::Font& f) : font(f) {}
+    ~Stack() override { clear(); }
+
+    void insert(T value) override { push(value); }
+    void push(T value) {
+        this->enqueueOperation([this, value]() { perform_push(value); });
+    }
+
+    void remove(T /*value*/) override { pop(); }
+    void pop() {
+        this->enqueueOperation([this]() { perform_pop(); });
+    }
+
+    void peek() {
+        this->enqueueOperation([this]() { perform_peek(); });
+    }
+
+    void search(T value) override {
+        this->enqueueOperation([this, value]() { perform_search(value); });
+    }
+
+    void clear() override {
+        this->clearQueues();
+        items.clear();
+        this->setStatus("Pila limpiada.");
+    }
+
+    void update(float dt) override {
+        for (auto& item : items) {
+            if (item.visual) item.visual->update(dt);
+        }
+        if (!is_moving()) {
+            this->processNextOperationIfIdle();
+        }
+    }
+
+    void draw(sf::RenderWindow& window) override {
+        float containerH = std::max(340.f, static_cast<float>(items.size() + 1) * (itemH + gap) + 30.f);
+        float wallXLeft = baseX - itemW / 2.f - 14.f;
+        float wallXRight = baseX + itemW / 2.f + 14.f;
+        float wallTop = baseY - containerH;
+
+        // Fondo sutil del contenedor LIFO
+        sf::RectangleShape bg({wallXRight - wallXLeft, containerH + 8.f});
+        bg.setPosition({wallXLeft, wallTop});
+        bg.setFillColor(sf::Color(30, 34, 46, 160));
+        window.draw(bg);
+
+        // Paredes izquierda, derecha y base (abierto arriba)
+        sf::Color wallColor(160, 175, 200);
+        sf::RectangleShape leftWall({4.f, containerH + 10.f});
+        leftWall.setPosition({wallXLeft - 2.f, wallTop});
+        leftWall.setFillColor(wallColor);
+        window.draw(leftWall);
+
+        sf::RectangleShape rightWall({4.f, containerH + 10.f});
+        rightWall.setPosition({wallXRight - 2.f, wallTop});
+        rightWall.setFillColor(wallColor);
+        window.draw(rightWall);
+
+        sf::RectangleShape bottomWall({wallXRight - wallXLeft + 4.f, 5.f});
+        bottomWall.setPosition({wallXLeft - 2.f, baseY + 6.f});
+        bottomWall.setFillColor(wallColor);
+        window.draw(bottomWall);
+
+        sf::Text title(font, "PILA (LIFO)  |  Elementos: " + std::to_string(items.size()), 17);
+        sf::FloatRect tb = title.getLocalBounds();
+        title.setOrigin({tb.position.x + tb.size.x / 2.f, tb.position.y + tb.size.y / 2.f});
+        title.setPosition({baseX, baseY + 34.f});
+        title.setFillColor(sf::Color(235, 175, 170));
+        window.draw(title);
+
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (items[i].visual && items[i].visual->getOpacity() > 0) {
+                window.draw(*items[i].visual);
+            }
+        }
+
+        // Indicador TOP apuntando al último elemento
+        if (!items.empty() && items.back().visual && items.back().visual->getOpacity() > 0) {
+            sf::Vector2f topPos = items.back().visual->getPosition();
+            sf::Vector2f tagPos(wallXRight + 78.f, topPos.y);
+            DrawUtils::drawArrow(window, tagPos + sf::Vector2f(-30.f, 0.f), topPos + sf::Vector2f(itemW / 2.f + 4.f, 0.f), sf::Color(241, 196, 15, items.back().visual->getOpacity()), 0.f, 0.f, 9.f);
+            DrawUtils::drawTag(window, tagPos, "TOP", font, sf::Color(192, 57, 43), items.back().visual->getOpacity());
+        }
+    }
+};

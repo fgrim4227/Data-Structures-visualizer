@@ -4,6 +4,7 @@
 #include <imgui-SFML.h>
 #include <functional>
 #include <memory>
+#include <algorithm>
 #include "State.hpp"
 #include "States/MainMenuState.hpp"
 #include "States/BSTState.hpp"
@@ -21,7 +22,7 @@ template <typename T>
 class Visualizer {
 private:
     std::unique_ptr<State> current_state;
-    std::function<bool(T,T)> cmp;
+    std::function<bool(T, T)> cmp;
 
     void changeState(StateID id, const sf::Font& font) {
         switch (id) {
@@ -37,33 +38,34 @@ private:
             case StateID::TreapVisualizer:
                 current_state = std::make_unique<TreapState<T>>(font);
                 break;
+            case StateID::BSTArrayVisualizer:
+                current_state = std::make_unique<BSTAState<T>>(font);
+                break;
+            case StateID::ArrayVisualizer:
+                current_state = std::make_unique<ArrayState<T>>(font);
+                break;
+            case StateID::StackVisualizer:
+                current_state = std::make_unique<StackState<T>>(font);
+                break;
+            case StateID::QueueVisualizer:
+                current_state = std::make_unique<QueueState<T>>(font);
+                break;
+            case StateID::SingleLinkedListVisualizer:
+                current_state = std::make_unique<SingleLinkedListState<T>>(font);
+                break;
             case StateID::DoubleLinkedListVisualizer:
                 current_state = std::make_unique<DoubleLinkedListState<T>>(font);
                 break;
             case StateID::CircularDLLVisualizer:
                 current_state = std::make_unique<CircularDLLState<T>>(font);
                 break;
-            case StateID::SingleLinkedListVisualizer:
-                current_state = std::make_unique<SingleLinkedListState<T>>(font);
+            default:
                 break;
-            case StateID::ArrayVisualizer:
-                current_state = std::make_unique<ArrayState>();
-                break;
-            case StateID::StackVisualizer:
-                current_state = std::make_unique<StackState>();
-                break;
-            case StateID::QueueVisualizer:
-                current_state = std::make_unique<QueueState>();
-                break;
-            case StateID::BSTArrayVisualizer:
-                current_state = std::make_unique<BSTAState>();
-                break;
-            default: break;
         }
     }
 
 public:
-    Visualizer(std::function<bool(T,T)> CMP) : cmp(CMP), current_state(nullptr) {}
+    Visualizer(std::function<bool(T, T)> CMP) : current_state(nullptr), cmp(CMP) {}
     ~Visualizer() = default;
 
     void handle_events(sf::RenderWindow& window, const sf::Event& event) {
@@ -74,24 +76,25 @@ public:
     }
 
     void update_and_run(sf::RenderWindow& window, sf::Clock& delta_clock, const sf::Font& font) {
-        ImGui::SFML::Update(window, delta_clock.restart());
-        
+        sf::Time elapsed = delta_clock.restart();
+        ImGui::SFML::Update(window, elapsed);
+
         if (!current_state) {
             changeState(StateID::MainMenu, font);
         }
 
-        float dt = 1.0f / 60.0f; 
+        float dt = std::min(elapsed.asSeconds(), 0.05f);
         StateID next = current_state->update(dt);
 
         if (next != StateID::None) {
-            if (next == StateID::Exit) window.close();
-            else changeState(next, font);
+            if (next == StateID::Exit) {
+                window.close();
+                return;
+            }
+            changeState(next, font);
         }
 
         current_state->render(window);
         ImGui::SFML::Render(window);
     }
 };
-
-
-

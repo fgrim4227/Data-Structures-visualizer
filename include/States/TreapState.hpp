@@ -1,13 +1,13 @@
 #pragma once
-#include <iostream>
 #include "State.hpp"
 #include "Treap.hpp"
+#include "CameraController.hpp"
+#include "DrawUtils.hpp"
+#include "UIUtils.hpp"
 #include <imgui.h>
 #include <queue>
 #include <memory>
-#include <fstream>
-#include <sstream>
-#include <algorithm>
+#include <string>
 
 template <typename T>
 class TreapState : public State {
@@ -16,89 +16,68 @@ private:
     const sf::Font& font;
     int valueInput = 0;
     char filenameBuffer[128] = "secuencia.txt";
+    std::string fileStatus;
+    float animSpeed = 1.0f;
+    bool paused = false;
+
     std::queue<std::unique_ptr<VisualCommand>> commandQueue;
-    sf::View view;
-    bool is_dragging = false;
-    sf::Vector2f last_mouse_pos;
+    CameraController camera;
 
 public:
-    TreapState(const sf::Font& f) : font(f), tree(f) {
+    TreapState(const sf::Font& f) : font(f), tree(f), camera({640.f, 360.f}, {1280.f, 760.f}) {
         tree.setCommandQueue(&commandQueue);
-        view.setSize({800.f, 600.f});
-        view.setCenter({400.f, 300.f});
     }
 
     StateID handleEvents(sf::RenderWindow& window, const sf::Event& event) override {
-        if (ImGui::GetIO().WantCaptureMouse) return StateID::None;
-        if (const auto* mouse_wheel = event.getIf<sf::Event::MouseWheelScrolled>()) {
-            if (mouse_wheel->wheel == sf::Mouse::Wheel::Vertical) {
-                view.zoom((mouse_wheel->delta > 0) ? 0.9f : 1.1f);
-            }
-        }
-        if (const auto* mouse_button = event.getIf<sf::Event::MouseButtonPressed>()) {
-            if (mouse_button->button == sf::Mouse::Button::Right) {
-                is_dragging = true;
-                last_mouse_pos = window.mapPixelToCoords(mouse_button->position, view);
-            }
-        }
-        if (const auto* mouse_button = event.getIf<sf::Event::MouseButtonReleased>()) {
-            if (mouse_button->button == sf::Mouse::Button::Right) is_dragging = false;
-        }
-        if (const auto* mouse_move = event.getIf<sf::Event::MouseMoved>()) {
-            if (is_dragging) {
-                sf::Vector2f current_mouse_pos = window.mapPixelToCoords(mouse_move->position, view);
-                view.move(last_mouse_pos - current_mouse_pos);
-                last_mouse_pos = window.mapPixelToCoords(mouse_move->position, view);
-            }
-        }
+        camera.handleEvent(window, event);
         return StateID::None;
     }
 
     StateID update(float dt) override {
         StateID next_state = StateID::None;
-        ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(220.f, ImGui::GetIO().DisplaySize.y), ImGuiCond_Always);
-        ImGui::Begin("Controles Treap", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse);
 
+        UIUtils::beginSidebar("Controles Treap");
         if (ImGui::Button("<- Volver al Menu", ImVec2(-1, 0))) next_state = StateID::MainMenu;
         ImGui::Separator();
-        ImGui::Text("Treap (Key + Priority)");
-        ImGui::InputInt("Valor", &valueInput);        
-        if (ImGui::Button("Insertar", ImVec2(-1, 0))) tree.insert(static_cast<T>(valueInput));
+
+        ImGui::TextColored(ImVec4(0.95f, 0.56f, 0.25f, 1.0f), "Treap (Key + Priority)");
+        ImGui::InputInt("Valor", &valueInput);
+        if (UIUtils::successButton("Insertar")) tree.insert(static_cast<T>(valueInput));
         if (ImGui::Button("Buscar", ImVec2(-1, 0))) tree.search(static_cast<T>(valueInput));
-        ImGui::Separator();
-        ImGui::Text("Opciones de Borrado:");
         if (ImGui::Button("Borrar (Tradicional)", ImVec2(-1, 0))) tree.remove_standard(static_cast<T>(valueInput));
         if (ImGui::Button("Borrar (Merge/Split)", ImVec2(-1, 0))) tree.remove_merge_split(static_cast<T>(valueInput));
+        if (UIUtils::dangerButton("Limpiar Treap")) tree.clear();
+
         ImGui::Separator();
-        if (ImGui::Button("Limpiar", ImVec2(-1, 0))) tree.clear();
-        ImGui::Separator();
-        ImGui::InputText("TXT", filenameBuffer, sizeof(filenameBuffer));
-        if (ImGui::Button("Cargar desde TXT", ImVec2(-1, 0))) {
-            std::ifstream file(filenameBuffer);
-            if (!file.is_open()) { std::cout << "ERROR: No se encontro el archivo: " << filenameBuffer << std::endl; }
-            std::string line, item;
-            while (std::getline(file, line)) {
-                for (char& c : line) if (c == ';' || c == '\n' || c == '\r') c = ',';
-                std::stringstream ss(line);
-                while (std::getline(ss, item, ',')) {
-                    item.erase(std::remove_if(item.begin(), item.end(), ::isspace), item.end());
-                    if (!item.empty()) tree.insert(static_cast<T>(std::stoi(item)));
-                }
-            }
-        }
+        ImGui::TextColored(ImVec4(0.60f, 0.78f, 1.0f, 1.0f), "Disposicion del Arbol");
+        ImGui::SliderFloat("Espaciado X", &tree.getHSpacing(), 55.f, 175.f, "%.0f px");
+        ImGui::SliderFloat("Espaciado Y", &tree.getVSpacing(), 65.f, 175.f, "%.0f px");
+
+        UIUtils::renderPlaybackSection(animSpeed, paused, tree.getStatus(), tree.getPendingOperationsCount(), [this]() {
+            camera.reset();
+        });
+
+        UIUtils::renderSequenceLoader<T>(filenameBuffer, sizeof(filenameBuffer), fileStatus, [this](T v) {
+            tree.insert(v);
+        });
+
+        UIUtils::renderLegend(true);
         ImGui::End();
 
-        if (!commandQueue.empty()) {
-            if (commandQueue.front()->execute(dt)) commandQueue.pop();
+        float effectiveDt = paused ? 0.f : (dt * animSpeed);
+        if (effectiveDt > 0.f && !commandQueue.empty()) {
+            if (commandQueue.front()->execute(effectiveDt)) {
+                commandQueue.pop();
+            }
         }
-        tree.update(dt);
+        tree.update(effectiveDt);
 
         return next_state;
     }
 
     void render(sf::RenderWindow& window) override {
-        window.setView(view);
+        window.setView(camera.getView());
+        DrawUtils::drawBackgroundGrid(window, camera.getView());
         tree.draw(window);
         window.setView(window.getDefaultView());
     }

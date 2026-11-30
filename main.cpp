@@ -1,64 +1,53 @@
-#include <stdio.h>
-#include<iostream>
-/*#include <SFML/Graphics.hpp>
-#include <VisualNode.hpp>
-#include<BST.hpp>
-#include<imgui.h>
-#include<imgui-SFML.h>*/
-#include <Visualizer.hpp>
+#include <iostream>
+#include <cstdlib>
+#include <ctime>
+#include "Visualizer.hpp"
+#include "UIUtils.hpp"
 
 int main()
 {
-    sf::RenderWindow main_window(sf::VideoMode({800, 600}), "Data Structures Visualizer", sf::Style::Default);
+    std::srand(static_cast<unsigned int>(std::time(nullptr)));
+
+    sf::RenderWindow main_window(sf::VideoMode({1280, 760}), "Data Structures Visualizer", sf::Style::Default);
     main_window.setFramerateLimit(60);
-    main_window.setPosition({0, 0});
- 
-    if(!ImGui::SFML::Init(main_window)) return -1;
 
-    sf::Font font("assets/arial.ttf");
+    if (!ImGui::SFML::Init(main_window)) {
+        std::cerr << "Error inicializando ImGui-SFML" << std::endl;
+        return -1;
+    }
+
+    UIUtils::applyModernTheme();
+
+    sf::Font font;
+    if (!font.openFromFile("assets/arial.ttf")) {
+        if (!font.openFromFile("../assets/arial.ttf")) {
+            std::cerr << "Error: No se pudo cargar assets/arial.ttf" << std::endl;
+            ImGui::SFML::Shutdown();
+            return -1;
+        }
+    }
+
     auto cmp = [](int a, int b) { return a > b; };
-    Visualizer<int> Main(cmp);
-    //std::shared_ptr<BST<int>> tree = nullptr;
+    Visualizer<int> app(cmp);
 
-    int value_input = 0;
     sf::Clock deltaClock;
 
-    while(main_window.isOpen())
+    while (main_window.isOpen())
     {
-        while(const std::optional event = main_window.pollEvent())
+        while (const std::optional event = main_window.pollEvent())
         {
             ImGui::SFML::ProcessEvent(main_window, *event);
-            Main.handle_events(main_window, *event);
-            if(event->is<sf::Event::Closed>()) main_window.close();
+            app.handle_events(main_window, *event);
+            if (event->is<sf::Event::Closed>()) {
+                main_window.close();
+            }
         }
-        /*
-        ImGui::SFML::Update(main_window, deltaClock.restart());
-        ImGui::Begin("Panel de Control");
 
-        ImGui::Text("Arbol Binario de Busqueda");
-        ImGui::InputInt("Valor", &value_input);
-
-        if(ImGui::Button("Insertar"))
-        {
-            if(tree) tree->insert(value_input);
-            else tree = std::make_shared<BST<int>>(value_input, cmp);
-        }
-        ImGui::SameLine();
-        if(ImGui::Button("Borrar"))
-        {
-            if(tree) tree = tree->delete_node(value_input);
-        }
-        ImGui::End();
-
-        main_window.clear(sf::Color(45,45,45));
-
-        if(tree) drawTree(main_window, tree, {400.f, 50.f}, 150.f, font);
-
-        ImGui::SFML::Render(main_window);*/
-        main_window.clear(sf::Color(45,45,45));
-        Main.update_and_run(main_window,deltaClock,font);
+        main_window.clear(sf::Color(22, 25, 34));
+        app.update_and_run(main_window, deltaClock, font);
         main_window.display();
     }
+
     ImGui::SFML::Shutdown();
     return 0;
 }
