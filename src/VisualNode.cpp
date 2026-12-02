@@ -1,3 +1,8 @@
+/**
+ * @file VisualNode.cpp
+ * @brief Implementation of VisualNode rendering, opacity control, label centering, and tweened motion.
+ */
+
 #include <cmath>
 #include <algorithm>
 #include "VisualNode.hpp"
@@ -62,6 +67,7 @@ void VisualNode::centerLabels() {
             subBounds.position.x + subBounds.size.x / 2.0f,
             subBounds.position.y + subBounds.size.y / 2.0f
         });
+        // Circles stack both labels inside the circle; boxes place the sub-label (e.g. index) below the box.
         if (shapeType == NodeShape::Circle) {
             label.setPosition({0.f, -8.f});
             subLabel.setPosition({0.f, 13.f});
@@ -89,6 +95,7 @@ void VisualNode::draw(sf::RenderTarget& target, sf::RenderStates states) const
 }
 
 void VisualNode::setColor(sf::Color color) {
+    // Preserve current alpha so color highlights do not clobber an active fade animation.
     std::uint8_t currentAlpha = getOpacity();
     color.a = currentAlpha;
     if (shapeType == NodeShape::Circle) {
@@ -185,6 +192,7 @@ void VisualNode::setSpawnPosition(sf::Vector2f pos) {
 
 void VisualNode::setTargetPosition(sf::Vector2f target) {
     targetPosition = target;
+    // Snap on first placement so newly created nodes do not fly in from the origin (0, 0).
     if (!positionInitialized) {
         setPosition(target);
         positionInitialized = true;
@@ -199,6 +207,7 @@ bool VisualNode::isMoving() const {
     if (!positionInitialized) return false;
     sf::Vector2f current = getPosition();
     sf::Vector2f diff = targetPosition - current;
+    // Squared-distance threshold (> 1 px^2) gates queued operations until nodes settle.
     return (diff.x * diff.x + diff.y * diff.y) > 1.0f;
 }
 
@@ -208,6 +217,7 @@ void VisualNode::update(float dt) {
     sf::Vector2f diff = targetPosition - current;
     float dist = std::sqrt(diff.x * diff.x + diff.y * diff.y);
     if (dist > 1.0f) {
+        // Exponential ease-out (dist * 9) clamped to a 180 px/s floor so convergence finishes crisply.
         float speed = std::max(dist * 9.0f, 180.0f);
         float step = speed * dt;
         if (step >= dist) {

@@ -1,3 +1,12 @@
+/**
+ * @file DrawUtils.hpp
+ * @brief Stateless SFML drawing helpers shared by all structure renderers.
+ *
+ * Provides the background grid, tree edges, arrows (single and double),
+ * the "ground" symbol used to represent NULL pointers, text tags and
+ * self-loops for graphs. All functions are header-only and take the target
+ * window explicitly so they can be reused by any visualizer.
+ */
 #pragma once
 #include <SFML/Graphics.hpp>
 #include <cmath>
@@ -6,6 +15,10 @@
 
 namespace DrawUtils {
 
+/**
+ * @brief Draws an infinite-looking grid covering the visible area of @p view.
+ * @param spacing Distance in world units between grid lines.
+ */
 inline void drawBackgroundGrid(sf::RenderWindow& window, const sf::View& view, float spacing = 50.f) {
     sf::Vector2f center = view.getCenter();
     sf::Vector2f size = view.getSize();
@@ -15,10 +28,11 @@ inline void drawBackgroundGrid(sf::RenderWindow& window, const sf::View& view, f
     float top = center.y - size.y / 2.f;
     float bottom = center.y + size.y / 2.f;
 
-    // Evitar dibujar demasiadas líneas si el zoom está muy alejado
+    // Coarsen the grid when zoomed far out to avoid drawing too many lines.
     if (size.x / spacing > 120.f) spacing *= 2.f;
     if (size.x / spacing > 120.f) spacing *= 2.f;
 
+    // Snap the first line to a multiple of spacing so the grid stays fixed in world space while panning.
     float startX = std::floor(left / spacing) * spacing;
     float startY = std::floor(top / spacing) * spacing;
 
@@ -36,12 +50,17 @@ inline void drawBackgroundGrid(sf::RenderWindow& window, const sf::View& view, f
     window.draw(lines);
 }
 
+/**
+ * @brief Draws a thick parent-to-child edge as a rotated rectangle.
+ * @param alpha Opacity, used to fade edges in/out during animations.
+ */
 inline void drawTreeEdge(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f to, std::uint8_t alpha, float thickness = 2.5f) {
     if (alpha == 0) return;
     sf::Vector2f diff = to - from;
     float len = std::sqrt(diff.x * diff.x + diff.y * diff.y);
     if (len < 1.f) return;
 
+    // sf::Lines has no thickness, so a rectangle rotated by atan2 is used instead.
     sf::RectangleShape line({len, thickness});
     line.setOrigin({0.f, thickness / 2.f});
     line.setPosition(from);
@@ -50,16 +69,24 @@ inline void drawTreeEdge(sf::RenderWindow& window, sf::Vector2f from, sf::Vector
     window.draw(line);
 }
 
+/**
+ * @brief Draws an arrow (shaft + triangular head) from @p from to @p to.
+ * @param startOffset Distance trimmed at the start (e.g. source node radius).
+ * @param endOffset   Distance trimmed at the end so the tip touches the target node border.
+ * @param headSize    Length of the arrow head.
+ */
 inline void drawArrow(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f to, sf::Color color, float startOffset = 0.f, float endOffset = 0.f, float headSize = 10.f) {
     if (color.a == 0) return;
     sf::Vector2f dir = to - from;
     float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+    // Skip when the nodes overlap: there is no room left for a visible arrow.
     if (len <= startOffset + endOffset + 2.f) return;
 
     sf::Vector2f unit = dir / len;
     sf::Vector2f p1 = from + unit * startOffset;
     sf::Vector2f p2 = to - unit * endOffset;
 
+    // The shaft stops where the head begins so the two do not overlap.
     sf::Vector2f shaftEnd = p2 - unit * headSize;
     sf::Vector2f shaftVec = shaftEnd - p1;
     float shaftLen = std::sqrt(shaftVec.x * shaftVec.x + shaftVec.y * shaftVec.y);
@@ -73,6 +100,7 @@ inline void drawArrow(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f 
         window.draw(shaft);
     }
 
+    // Head triangle: tip at p2, base corners offset along the perpendicular vector.
     sf::Vector2f perp(-unit.y, unit.x);
     sf::ConvexShape head(3);
     head.setPoint(0, p2);
@@ -82,6 +110,12 @@ inline void drawArrow(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f 
     window.draw(head);
 }
 
+/**
+ * @brief Draws two parallel arrows in opposite directions (next/prev links).
+ *
+ * Used by doubly linked lists; each direction can be colored independently.
+ * @param separation Perpendicular offset of each arrow from the center line.
+ */
 inline void drawDoubleArrow(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f to, sf::Color forwardColor, sf::Color backwardColor, float nodeRadius = 35.f, float separation = 9.f) {
     sf::Vector2f dir = to - from;
     float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
@@ -94,14 +128,20 @@ inline void drawDoubleArrow(sf::RenderWindow& window, sf::Vector2f from, sf::Vec
     drawArrow(window, to + perp * separation, from + perp * separation, backwardColor, nodeRadius, nodeRadius + 2.f, 9.f);
 }
 
+/**
+ * @brief Draws an arrow ending in an electrical "ground" symbol labeled NULL.
+ *
+ * Visualizes a null pointer (e.g. the last node's next pointer).
+ * @param groundTop Position of the top of the ground symbol.
+ */
 inline void drawGroundSymbol(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f groundTop, const sf::Font& font, std::uint8_t alpha, float startOffset = 35.f) {
     if (alpha == 0) return;
     sf::Color col(160, 175, 195, alpha);
 
-    // Línea desde el nodo hacia el símbolo de tierra
+    // Arrow from the node to the ground symbol.
     drawArrow(window, from, groundTop, col, startOffset, 2.f, 8.f);
 
-    // 3 barras horizontales clásicas de símbolo eléctrico "Tierra" (GND / NULL)
+    // Three decreasing horizontal bars: the classic electrical ground (GND / NULL) symbol.
     float widths[3] = {28.f, 18.f, 8.f};
     for (int i = 0; i < 3; ++i) {
         sf::RectangleShape bar({widths[i], 2.5f});
@@ -119,6 +159,11 @@ inline void drawGroundSymbol(sf::RenderWindow& window, sf::Vector2f from, sf::Ve
     window.draw(nullText);
 }
 
+/**
+ * @brief Draws a centered text label inside a colored rounded-looking box.
+ *
+ * Used for pointer tags such as "head", "tail", "top" or "root".
+ */
 inline void drawTag(sf::RenderWindow& window, sf::Vector2f pos, const std::string& text, const sf::Font& font, sf::Color bgColor, std::uint8_t alpha = 255) {
     if (alpha == 0) return;
     sf::Text label(font, text, 13);
@@ -135,12 +180,17 @@ inline void drawTag(sf::RenderWindow& window, sf::Vector2f pos, const std::strin
     bg.setOutlineColor(sf::Color(255, 255, 255, static_cast<std::uint8_t>(alpha * 0.8f)));
     window.draw(bg);
 
+    // Text bounds have a non-zero position offset in SFML, so include it when centering.
     label.setOrigin({bounds.position.x + bounds.size.x / 2.f, bounds.position.y + bounds.size.y / 2.f});
     label.setPosition(pos);
     label.setFillColor(sf::Color(255, 255, 255, alpha));
     window.draw(label);
 }
 
+/**
+ * @brief Draws a circular loop above a node to represent a self-edge in a graph.
+ * @param radius Radius of the node the loop is attached to.
+ */
 inline void drawSelfLoop(sf::RenderWindow& window, sf::Vector2f center, float radius, sf::Color color) {
     if (color.a == 0) return;
     sf::CircleShape loop(radius * 0.65f);

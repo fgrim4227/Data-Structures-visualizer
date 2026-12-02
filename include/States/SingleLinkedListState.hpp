@@ -1,81 +1,115 @@
+/**
+ * @file SingleLinkedListState.hpp
+ * @brief Interactive visualizer screen for the Singly Linked List.
+ */
 #pragma once
 #include "State.hpp"
 #include "SingleLinkedList.hpp"
+#include "TypedStructureHolder.hpp"
 #include "CameraController.hpp"
 #include "DrawUtils.hpp"
 #include "UIUtils.hpp"
 #include <imgui.h>
-#include <queue>
-#include <memory>
 #include <string>
 
-template <typename T>
+/**
+ * @brief UI state managing the Singly Linked List visualizer, sidebar controls, and camera.
+ *
+ * Owns a TypedStructureHolder<SingleLinkedList> for dynamic int/double/string type
+ * promotion and a CameraController. Exposes push_back, push_front, search, pop_front,
+ * value-based removal, playback controls, and sequence loading.
+ */
 class SingleLinkedListState : public State {
 private:
-    SingleLinkedList<T> list;
-    const sf::Font& font;
-    int valueInput = 0;
-    char filenameBuffer[128] = "secuencia.txt";
+    TypedStructureHolder<SingleLinkedList> holder;
+    char valueInput[64] = "";
     std::string fileStatus;
     float animSpeed = 1.0f;
     bool paused = false;
-
-    std::queue<std::unique_ptr<VisualCommand>> commandQueue;
     CameraController camera;
 
-public:
-    SingleLinkedListState(const sf::Font& f) : font(f), list(f), camera({640.f, 360.f}, {1280.f, 760.f}) {
-        list.setCommandQueue(&commandQueue);
+    /** @brief Returns a copy of @p s with leading and trailing ASCII whitespace removed. */
+    static std::string trimmed(const char* s) {
+        std::string str(s);
+        size_t a = str.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) return "";
+        size_t b = str.find_last_not_of(" \t\r\n");
+        return str.substr(a, b - a + 1);
     }
 
+public:
+    /** @brief Constructs the Singly Linked List screen with the shared font and camera. */
+    explicit SingleLinkedListState(const sf::Font& f) : holder(f), camera({660.f, 360.f}, {1280.f, 760.f}) {}
+
+    /** @brief Forwards SFML input events to the pan/zoom camera controller. */
     StateID handleEvents(sf::RenderWindow& window, const sf::Event& event) override {
         camera.handleEvent(window, event);
         return StateID::None;
     }
 
+    /**
+     * @brief Builds the ImGui control sidebar and advances list animations.
+     * @param dt Elapsed frame time in seconds.
+     * @return Target StateID if navigating away, or StateID::None to stay.
+     */
     StateID update(float dt) override {
         StateID next_state = StateID::None;
 
         UIUtils::beginSidebar("Lista Simple");
-        if (ImGui::Button("<- Volver al Menu", ImVec2(-1, 0))) next_state = StateID::MainMenu;
+        if (ImGui::Button("<- Volver al Menu", ImVec2(-1, 0))) {
+            // Clear structure before returning so we do not touch state about to be destroyed.
+            holder.clear();
+            next_state = StateID::MainMenu;
+        }
+        ImGui::Separator();
+
+        UIUtils::renderTypeSelector(holder.getType(), [this](DataType t) { holder.switchType(t); });
         ImGui::Separator();
 
         ImGui::TextColored(ImVec4(0.35f, 0.76f, 0.98f, 1.0f), "Lista Simplemente Enlazada");
-        ImGui::InputInt("Valor", &valueInput);
+        ImGui::InputText("Valor", valueInput, sizeof(valueInput));
+        std::string tok = trimmed(valueInput);
 
-        if (UIUtils::successButton("Insertar Final (Push Back)")) list.push_back(static_cast<T>(valueInput));
-        if (ImGui::Button("Insertar Inicio (Push Front)", ImVec2(-1, 0))) list.push_front(static_cast<T>(valueInput));
-        if (ImGui::Button("Buscar", ImVec2(-1, 0))) list.search(static_cast<T>(valueInput));
-        if (ImGui::Button("Pop Front (Borrar HEAD)", ImVec2(-1, 0))) list.pop_front();
-        if (ImGui::Button("Borrar por Valor", ImVec2(-1, 0))) list.remove(static_cast<T>(valueInput));
-        if (UIUtils::dangerButton("Limpiar Lista")) list.clear();
+        if (UIUtils::successButton("Insertar Final (Push Back)")) holder.insertToken(tok);
+        if (ImGui::Button("Insertar Inicio (Push Front)", ImVec2(-1, 0)) && !tok.empty()) {
+            // Promote container type if the token cannot be parsed into the current DataType.
+            holder.promoteForToken(tok);
+            holder.visit([&](auto& ds) {
+                using Concrete = std::decay_t<decltype(ds)>;
+                if constexpr (std::is_same_v<Concrete, SingleLinkedList<int>>) { int v = 0; if (parseValue(tok, v)) ds.push_front(v); }
+                else if constexpr (std::is_same_v<Concrete, SingleLinkedList<double>>) { double v = 0; if (parseValue(tok, v)) ds.push_front(v); }
+                else { ds.push_front(tok); }
+            });
+        }
+        if (ImGui::Button("Buscar", ImVec2(-1, 0))) holder.searchToken(tok);
+        if (ImGui::Button("Pop Front (Borrar HEAD)", ImVec2(-1, 0))) holder.visit([](auto& ds) { ds.pop_front(); });
+        if (ImGui::Button("Borrar por Valor", ImVec2(-1, 0))) holder.removeToken(tok);
+        if (UIUtils::dangerButton("Limpiar Lista")) holder.clear();
 
-        UIUtils::renderPlaybackSection(animSpeed, paused, list.getStatus(), list.getPendingOperationsCount(), [this]() {
+        UIUtils::renderPlaybackSection(animSpeed, paused, holder.getStatus(), holder.getPendingOperationsCount(), [this]() {
             camera.reset();
         });
 
-        UIUtils::renderSequenceLoader<T>(filenameBuffer, sizeof(filenameBuffer), fileStatus, [this](T v) {
-            list.push_back(v);
-        });
+        UIUtils::renderFileLoaderSection(fileStatus,
+            [this]() { holder.insertRandom(5); fileStatus = "5 valores aleatorios encolados"; },
+            [this](const RawSequenceResult& res) { holder.loadRawSequence(res); });
 
         UIUtils::renderLegend(false);
         ImGui::End();
 
-        float effectiveDt = paused ? 0.f : (dt * animSpeed);
-        if (effectiveDt > 0.f && !commandQueue.empty()) {
-            if (commandQueue.front()->execute(effectiveDt)) {
-                commandQueue.pop();
-            }
-        }
-        list.update(effectiveDt);
+        // Skip stepping when transitioning out of this state.
+        if (next_state != StateID::None) return next_state;
 
+        float effectiveDt = paused ? 0.f : (dt * animSpeed);
+        holder.step(effectiveDt);
         return next_state;
     }
 
+    /** @brief Draws the background grid and singly linked list under the active camera view. */
     void render(sf::RenderWindow& window) override {
         window.setView(camera.getView());
         DrawUtils::drawBackgroundGrid(window, camera.getView());
-        list.draw(window);
+        holder.draw(window);
         window.setView(window.getDefaultView());
     }
 };

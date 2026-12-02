@@ -1,3 +1,8 @@
+/**
+ * @file main.cpp
+ * @brief Application entry point: initializes SFML, ImGui-SFML, and the shared font, then runs the main loop.
+ */
+
 #include <iostream>
 #include <cstdlib>
 #include <ctime>
@@ -18,6 +23,7 @@ int main()
 
     UIUtils::applyModernTheme();
 
+    // Try loading the font from the working directory first, then parent directory (e.g. when launched from build/).
     sf::Font font;
     if (!font.openFromFile("assets/arial.ttf")) {
         if (!font.openFromFile("../assets/arial.ttf")) {
@@ -32,6 +38,7 @@ int main()
 
     sf::Clock deltaClock;
 
+    // Main event, update, and render loop.
     while (main_window.isOpen())
     {
         while (const std::optional event = main_window.pollEvent())
