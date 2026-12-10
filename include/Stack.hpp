@@ -47,7 +47,7 @@ private:
         this->enqueueStatus("Push " + vStr + " al tope (TOP)...");
         StackItem item;
         item.data = value;
-        item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(itemW, itemH), sf::Color(192, 57, 43));
+        item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(itemW, itemH), this->nodeColor);
         sf::Vector2f target = slotPosition(items.size());
         // Spawn above the target slot so the element visually drops into the container.
         item.visual->setSpawnPosition({target.x, target.y - 110.f});
@@ -119,11 +119,30 @@ private:
         return false;
     }
 
+protected:
+    void applyNodeColor(sf::Color c) override {
+        for (auto& item : items) {
+            if (item.visual) item.visual->setBaseColor(c);
+        }
+    }
+
 public:
     size_t getSize() const { return items.size(); }
 
     /** @brief Constructs an empty stack bound to the given SFML font. */
-    Stack(const sf::Font& f) : font(f) {}
+    Stack(const sf::Font& f) : font(f) {
+        this->nodeColor = sf::Color(192, 57, 43);
+    }
+
+    void syncLayoutImmediate() override {
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (items[i].visual) {
+                items[i].visual->setTargetPosition(slotPosition(i));
+                items[i].visual->update(10.f);
+            }
+        }
+    }
+
     ~Stack() override { clear(); }
 
     /** @brief Maps generic DataStructure::insert to LIFO push. */
@@ -138,7 +157,7 @@ public:
     void insertImmediate(T value) override {
         StackItem item;
         item.data = value;
-        item.visual = std::make_unique<VisualNode>(formatValue(value), font, sf::Vector2f(itemW, itemH), sf::Color(192, 57, 43));
+        item.visual = std::make_unique<VisualNode>(formatValue(value), font, sf::Vector2f(itemW, itemH), this->nodeColor);
         item.visual->setSpawnPosition(slotPosition(items.size()));
         items.push_back(std::move(item));
     }
@@ -231,7 +250,7 @@ public:
             sf::Vector2f topPos = items.back().visual->getPosition();
             sf::Vector2f tagPos(wallXRight + 78.f, topPos.y);
             DrawUtils::drawArrow(window, tagPos + sf::Vector2f(-30.f, 0.f), topPos + sf::Vector2f(itemW / 2.f + 4.f, 0.f), sf::Color(241, 196, 15, items.back().visual->getOpacity()), 0.f, 0.f, 9.f);
-            DrawUtils::drawTag(window, tagPos, "TOP", font, sf::Color(192, 57, 43), items.back().visual->getOpacity());
+            DrawUtils::drawTag(window, tagPos, "TOP", font, this->nodeColor, items.back().visual->getOpacity());
         }
     }
 };

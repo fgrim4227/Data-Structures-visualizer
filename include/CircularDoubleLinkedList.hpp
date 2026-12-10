@@ -95,7 +95,7 @@ private:
     void perform_push_back(T value) {
         std::string vStr = formatValue(value);
         this->enqueueStatus("Insertando " + vStr + " al final del anillo...");
-        auto newNode = std::make_shared<DLLNode<T>>(value, font, sf::Color(230, 126, 34));
+        auto newNode = std::make_shared<DLLNode<T>>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
         newNode->visual.setSpawnPosition(centinel->visual.getPosition());
 
@@ -119,7 +119,7 @@ private:
     void perform_push_front(T value) {
         std::string vStr = formatValue(value);
         this->enqueueStatus("Insertando " + vStr + " despues de CENT...");
-        auto newNode = std::make_shared<DLLNode<T>>(value, font, sf::Color(230, 126, 34));
+        auto newNode = std::make_shared<DLLNode<T>>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
         newNode->visual.setSpawnPosition(centinel->visual.getPosition());
 
@@ -199,10 +199,30 @@ private:
         this->enqueueStatus("Valor " + vStr + " no encontrado.");
     }
 
+protected:
+    /** @brief Darkens nodeColor slightly for the CENT sentinel so it stays distinct. */
+    static sf::Color sentinelColorFor(sf::Color c) {
+        return sf::Color(
+            static_cast<std::uint8_t>(c.r * 0.72f),
+            static_cast<std::uint8_t>(c.g * 0.72f),
+            static_cast<std::uint8_t>(c.b * 0.72f)
+        );
+    }
+
+    void applyNodeColor(sf::Color c) override {
+        if (centinel) centinel->visual.setBaseColor(sentinelColorFor(c));
+        auto curr = centinel->next;
+        while (curr && curr != centinel) {
+            curr->visual.setBaseColor(c);
+            curr = curr->next;
+        }
+    }
+
 public:
     /** @brief Initializes an empty ring containing only the visible CENT sentinel node. */
     CircularDoubleLinkedList(const sf::Font& f) : font(f) {
-        centinel = std::make_shared<DLLNode<T>>(T(), font, sf::Color(185, 95, 20));
+        this->nodeColor = sf::Color(230, 126, 34);
+        centinel = std::make_shared<DLLNode<T>>(T(), font, sentinelColorFor(this->nodeColor));
         centinel->visual.setOpacity(255);
         centinel->visual.setString("CENT");
         centinel->visual.setSubString("head/tail");
@@ -210,6 +230,14 @@ public:
         centinel->next = centinel;
         centinel->prev = centinel;
     }
+
+    void syncLayoutImmediate() override {
+        int N = count_nodes();
+        float R = std::min(290.f, 105.f + static_cast<float>(N) * 18.f);
+        update_positions_circular(centinel, 780.f, 370.f, R, N, 0);
+        update_animations_circular(centinel, 10.f, 0);
+    }
+
     ~CircularDoubleLinkedList() override { clear(); }
 
     /** @brief Maps generic DataStructure::insert to push_back. */
@@ -217,7 +245,7 @@ public:
 
     /** @brief Immediately appends a node before CENT without animation. */
     void insertImmediate(T value) override {
-        auto newNode = std::make_shared<DLLNode<T>>(value, font, sf::Color(230, 126, 34));
+        auto newNode = std::make_shared<DLLNode<T>>(value, font, this->nodeColor);
         auto last_node = centinel->prev;
         last_node->next = newNode;
         newNode->prev = last_node;

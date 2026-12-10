@@ -70,6 +70,31 @@ inline void drawTreeEdge(sf::RenderWindow& window, sf::Vector2f from, sf::Vector
 }
 
 /**
+ * @brief Draws a colored thick edge between @p from and @p to, trimming optional node radii.
+ */
+inline void drawColoredEdge(sf::RenderWindow& window, sf::Vector2f from, sf::Vector2f to, sf::Color color,
+                            float thickness = 2.8f, float startOffset = 0.f, float endOffset = 0.f) {
+    if (color.a == 0) return;
+    sf::Vector2f diff = to - from;
+    float len = std::sqrt(diff.x * diff.x + diff.y * diff.y);
+    if (len <= startOffset + endOffset + 1.f) return;
+
+    sf::Vector2f unit = diff / len;
+    sf::Vector2f p1 = from + unit * startOffset;
+    sf::Vector2f p2 = to - unit * endOffset;
+    sf::Vector2f span = p2 - p1;
+    float spanLen = std::sqrt(span.x * span.x + span.y * span.y);
+    if (spanLen < 1.f) return;
+
+    sf::RectangleShape line({spanLen, thickness});
+    line.setOrigin({0.f, thickness / 2.f});
+    line.setPosition(p1);
+    line.setRotation(sf::radians(std::atan2(span.y, span.x)));
+    line.setFillColor(color);
+    window.draw(line);
+}
+
+/**
  * @brief Draws an arrow (shaft + triangular head) from @p from to @p to.
  * @param startOffset Distance trimmed at the start (e.g. source node radius).
  * @param endOffset   Distance trimmed at the end so the tip touches the target node border.

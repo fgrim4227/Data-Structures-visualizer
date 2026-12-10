@@ -8,12 +8,17 @@
  */
 #pragma once
 #include <imgui.h>
+#include <SFML/Graphics/Color.hpp>
 #include <string>
 #include <functional>
 #include <cstdlib>
+#include <cstdint>
+#include <algorithm>
+#include <vector>
 #include "File_reader.hpp"
 #include "ValueUtils.hpp"
 #include "ExprComparator.hpp"
+#include "Presets.hpp"
 
 namespace UIUtils {
 
@@ -252,6 +257,206 @@ inline void renderLegend(bool includeRotation = false) {
     }
     ImGui::Spacing();
     ImGui::TextDisabled("Click Der: Mover | Rueda: Zoom");
+}
+
+/**
+ * @brief Renders an RGB node color picker alongside 5 one-click theme swatches.
+ */
+inline void renderColorPicker(sf::Color currentColor,
+                              std::function<void(sf::Color)> onApply,
+                              const char* label = "Color de Nodos") {
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.60f, 0.78f, 1.0f, 1.0f), "%s", label);
+
+    float col[3] = {
+        currentColor.r / 255.f,
+        currentColor.g / 255.f,
+        currentColor.b / 255.f
+    };
+
+    if (ImGui::ColorEdit3("##NodeColorEdit", col, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
+        sf::Color chosen(
+            static_cast<std::uint8_t>(std::clamp(col[0] * 255.f, 0.f, 255.f)),
+            static_cast<std::uint8_t>(std::clamp(col[1] * 255.f, 0.f, 255.f)),
+            static_cast<std::uint8_t>(std::clamp(col[2] * 255.f, 0.f, 255.f))
+        );
+        if (onApply) onApply(chosen);
+    }
+
+    static const sf::Color swatches[] = {
+        sf::Color(46, 134, 222),   // Blue
+        sf::Color(142, 68, 173),   // Purple
+        sf::Color(211, 84, 0),     // Orange
+        sf::Color(39, 174, 96),    // Green
+        sf::Color(192, 57, 43)     // Crimson
+    };
+    static const char* swatchIds[] = {"##SwBlue", "##SwPurple", "##SwOrange", "##SwGreen", "##SwRed"};
+    for (int i = 0; i < 5; ++i) {
+        ImGui::SameLine();
+        ImVec4 c4(swatches[i].r / 255.f, swatches[i].g / 255.f, swatches[i].b / 255.f, 1.f);
+        if (ImGui::ColorButton(swatchIds[i], c4, ImGuiColorEditFlags_NoTooltip, ImVec2(20.f, 20.f))) {
+            if (onApply) onApply(swatches[i]);
+        }
+    }
+}
+
+/**
+ * @brief Renders a didactic/worst-case preset selector with a one-click animated loader.
+ */
+inline void renderPresetsSection(const std::vector<DidacticPreset>& presets,
+                                 int& selectedIdx,
+                                 std::function<void(const DidacticPreset&)> onLoad) {
+    if (presets.empty()) return;
+    if (selectedIdx < 0 || selectedIdx >= static_cast<int>(presets.size())) selectedIdx = 0;
+
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1.0f, 0.84f, 0.42f, 1.0f), "Presets Didacticos / Peor Caso");
+
+    std::vector<const char*> names;
+    names.reserve(presets.size());
+    for (const auto& p : presets) names.push_back(p.name.c_str());
+
+    ImGui::SetNextItemWidth(-1.f);
+    ImGui::Combo("##PresetCombo", &selectedIdx, names.data(), static_cast<int>(names.size()));
+    ImGui::TextWrapped("%s", presets[selectedIdx].hint.c_str());
+
+    if (accentButton("Cargar Preset (Animado)")) {
+        if (onLoad) onLoad(presets[selectedIdx]);
+    }
+}
+
+/**
+ * @brief Renders the prominent Presentation / Slide Mode toggle button in sidebars.
+ */
+inline void renderSlideModeButton(std::function<void()> onEnterSlide) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.36f, 0.25f, 0.64f, 0.92f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.48f, 0.34f, 0.82f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.28f, 0.18f, 0.52f, 1.0f));
+    if (ImGui::Button("Modo Presentacion (Slide)", ImVec2(-1.f, 0.f))) {
+        if (onEnterSlide) onEnterSlide();
+    }
+    ImGui::PopStyleColor(3);
+}
+
+/**
+ * @brief Callbacks bundling quick live-demo actions inside Slide Mode.
+ */
+struct SlideOverlayCallbacks {
+    std::function<void()> onFirst;
+    std::function<void()> onPrev;
+    std::function<void()> onNext;
+    std::function<void()> onLast;
+    std::function<void(int)> onJump;
+    std::function<void()> onTogglePlay;
+    std::function<void()> onCenter;
+    std::function<void()> onExitSlide;
+
+    // Optional compact input/action callbacks (pass empty functions when not applicable, e.g. Sorting).
+    std::function<void(const std::string&)> onInsert;
+    std::function<void(const std::string&)> onSearch;
+    std::function<void(const std::string&)> onRemove;
+    std::function<void()> onPreset;
+    std::function<void()> onClear;
+    const char* insertLabel = "Insertar";
+    const char* removeLabel = "Borrar";
+    const char* presetLabel = "Peor Caso";
+};
+
+/**
+ * @brief Renders the top step-caption banner and bottom floating Prev/Next bar for Slide Mode.
+ */
+inline void renderSlideOverlayBar(const char* title,
+                                  int currentStep,
+                                  int totalSteps,
+                                  bool isAutoPlaying,
+                                  const std::string& statusMsg,
+                                  char* quickValueBuf,
+                                  size_t quickValueBufSize,
+                                  const SlideOverlayCallbacks& cb) {
+    ImVec2 disp = ImGui::GetIO().DisplaySize;
+
+    // Top-center floating slide caption banner for classroom visibility.
+    float topW = std::min(880.f, disp.x - 40.f);
+    ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, 14.f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
+    ImGui::SetNextWindowSize(ImVec2(topW, 0.f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.88f);
+    if (ImGui::Begin("##SlideTopBanner", nullptr,
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::SetWindowFontScale(1.18f);
+        ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.0f, 1.0f), "%s", title);
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.98f, 0.84f, 0.38f, 1.0f), "  |  Paso %d / %d", currentStep, totalSteps);
+        ImGui::SetWindowFontScale(1.0f);
+        if (!statusMsg.empty()) {
+            ImGui::TextWrapped("%s", statusMsg.c_str());
+        }
+    }
+    ImGui::End();
+
+    // Bottom-center floating Slide control bar with Prev/Next and compact quick-demo triggers.
+    float botW = std::min(960.f, disp.x - 36.f);
+    ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y - 16.f), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+    ImGui::SetNextWindowSize(ImVec2(botW, 0.f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    if (ImGui::Begin("##SlideBottomControls", nullptr,
+                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize)) {
+
+        if (quickValueBuf && (cb.onInsert || cb.onSearch || cb.onRemove || cb.onPreset || cb.onClear)) {
+            ImGui::SetNextItemWidth(135.f);
+            ImGui::InputTextWithHint("##SlideValInput", "Valor...", quickValueBuf, quickValueBufSize);
+            std::string tok(quickValueBuf);
+            size_t a = tok.find_first_not_of(" \t\r\n");
+            tok = (a == std::string::npos) ? "" : tok.substr(a, tok.find_last_not_of(" \t\r\n") - a + 1);
+
+            if (cb.onInsert) {
+                ImGui::SameLine();
+                if (successButton(cb.insertLabel, ImVec2(92.f, 0.f))) cb.onInsert(tok);
+            }
+            if (cb.onSearch) {
+                ImGui::SameLine();
+                if (ImGui::Button("Buscar", ImVec2(82.f, 0.f))) cb.onSearch(tok);
+            }
+            if (cb.onRemove) {
+                ImGui::SameLine();
+                if (ImGui::Button(cb.removeLabel, ImVec2(88.f, 0.f))) cb.onRemove(tok);
+            }
+            if (cb.onPreset) {
+                ImGui::SameLine();
+                if (accentButton(cb.presetLabel, ImVec2(118.f, 0.f))) cb.onPreset();
+            }
+            if (cb.onClear) {
+                ImGui::SameLine();
+                if (dangerButton("Limpiar", ImVec2(82.f, 0.f))) cb.onClear();
+            }
+            ImGui::Separator();
+        }
+
+        if (ImGui::Button("|< Inicio", ImVec2(82.f, 30.f)) && cb.onFirst) cb.onFirst();
+        ImGui::SameLine();
+        if (ImGui::Button("< Prev", ImVec2(86.f, 30.f)) && cb.onPrev) cb.onPrev();
+        ImGui::SameLine();
+
+        int sliderVal = currentStep;
+        int maxStep = std::max(1, totalSteps);
+        ImGui::SetNextItemWidth(std::max(140.f, botW - 650.f));
+        if (ImGui::SliderInt("##SlideStepSlider", &sliderVal, 0, maxStep, "%d") && cb.onJump && totalSteps > 0) {
+            cb.onJump(sliderVal);
+        }
+
+        ImGui::SameLine();
+        if (successButton("Next >", ImVec2(86.f, 30.f)) && cb.onNext) cb.onNext();
+        ImGui::SameLine();
+        if (ImGui::Button("Final >|", ImVec2(82.f, 30.f)) && cb.onLast) cb.onLast();
+        ImGui::SameLine();
+        if (ImGui::Button(isAutoPlaying ? "Pausa" : "Play", ImVec2(72.f, 30.f)) && cb.onTogglePlay) cb.onTogglePlay();
+        ImGui::SameLine();
+        if (ImGui::Button("Centrar", ImVec2(76.f, 30.f)) && cb.onCenter) cb.onCenter();
+        ImGui::SameLine();
+        if (dangerButton("Salir Slide", ImVec2(106.f, 30.f)) && cb.onExitSlide) cb.onExitSlide();
+
+        ImGui::TextDisabled("Atajos: [Flecha Der / Espacio] Next  |  [Flecha Izq] Prev  |  [Esc] Salir  |  Click Der: Mover  |  Rueda: Zoom");
+    }
+    ImGui::End();
 }
 
 } // namespace UIUtils

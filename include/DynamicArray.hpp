@@ -53,7 +53,7 @@ private:
         ensure_capacity();
         ArrayItem item;
         item.data = value;
-        item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(76.f, 56.f), sf::Color(22, 160, 133));
+        item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(76.f, 56.f), this->nodeColor);
         item.visual->setSubString("[" + std::to_string(items.size()) + "]");
         item.visual->setOpacity(0);
         VisualNode* rawPtr = item.visual.get();
@@ -90,7 +90,7 @@ private:
             ensure_capacity();
             ArrayItem item;
             item.data = value;
-            item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(76.f, 56.f), sf::Color(22, 160, 133));
+            item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(76.f, 56.f), this->nodeColor);
             item.visual->setOpacity(255);
             items.insert(items.begin() + index, std::move(item));
             refresh_indices();
@@ -179,12 +179,29 @@ private:
         return false;
     }
 
+protected:
+    void applyNodeColor(sf::Color c) override {
+        for (auto& item : items) {
+            if (item.visual) item.visual->setBaseColor(c);
+        }
+    }
+
 public:
     size_t getSize() const { return items.size(); }
     size_t getCapacity() const { return capacity; }
 
     /** @brief Constructs an empty dynamic array with an initial capacity of 4 slots. */
-    DynamicArray(const sf::Font& f) : font(f) {}
+    DynamicArray(const sf::Font& f) : font(f) {
+        this->nodeColor = sf::Color(22, 160, 133);
+    }
+
+    void syncLayoutImmediate() override {
+        update_positions();
+        for (auto& item : items) {
+            if (item.visual) item.visual->update(10.f);
+        }
+    }
+
     ~DynamicArray() override { clear(); }
 
     /** @brief Enqueues a push_back operation for the given value. */
@@ -197,7 +214,7 @@ public:
         ensure_capacity();
         ArrayItem item;
         item.data = value;
-        item.visual = std::make_unique<VisualNode>(formatValue(value), font, sf::Vector2f(76.f, 56.f), sf::Color(22, 160, 133));
+        item.visual = std::make_unique<VisualNode>(formatValue(value), font, sf::Vector2f(76.f, 56.f), this->nodeColor);
         item.visual->setSubString("[" + std::to_string(items.size()) + "]");
         items.push_back(std::move(item));
     }

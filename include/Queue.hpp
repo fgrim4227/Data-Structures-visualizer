@@ -54,7 +54,7 @@ private:
         this->enqueueStatus("Enqueue " + vStr + " por REAR...");
         QueueItem item;
         item.data = value;
-        item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(itemW, itemH), sf::Color(41, 128, 185));
+        item.visual = std::make_unique<VisualNode>(vStr, font, sf::Vector2f(itemW, itemH), this->nodeColor);
         sf::Vector2f target = slotPosition(items.size());
         // Spawn to the right of the target slot so the element visually enters from REAR.
         item.visual->setSpawnPosition({target.x + 110.f, target.y});
@@ -128,11 +128,28 @@ private:
         return false;
     }
 
+protected:
+    void applyNodeColor(sf::Color c) override {
+        for (auto& item : items) {
+            if (item.visual) item.visual->setBaseColor(c);
+        }
+    }
+
 public:
     size_t getSize() const { return items.size(); }
 
     /** @brief Constructs an empty queue bound to the given SFML font. */
-    Queue(const sf::Font& f) : font(f) {}
+    Queue(const sf::Font& f) : font(f) {
+        this->nodeColor = sf::Color(41, 128, 185);
+    }
+
+    void syncLayoutImmediate() override {
+        update_positions();
+        for (auto& item : items) {
+            if (item.visual) item.visual->update(10.f);
+        }
+    }
+
     ~Queue() override { clear(); }
 
     /** @brief Maps generic DataStructure::insert to FIFO enqueue. */
@@ -147,7 +164,7 @@ public:
     void insertImmediate(T value) override {
         QueueItem item;
         item.data = value;
-        item.visual = std::make_unique<VisualNode>(formatValue(value), font, sf::Vector2f(itemW, itemH), sf::Color(41, 128, 185));
+        item.visual = std::make_unique<VisualNode>(formatValue(value), font, sf::Vector2f(itemW, itemH), this->nodeColor);
         item.visual->setSpawnPosition(slotPosition(items.size()));
         items.push_back(std::move(item));
     }
@@ -246,7 +263,7 @@ public:
                 sf::Vector2f rp = rearNode->getPosition();
                 // Place REAR above the single node when FRONT and REAR coincide to avoid tag overlap.
                 float offsetY = (items.size() == 1) ? -58.f : (bottomY - rp.y + 34.f);
-                DrawUtils::drawTag(window, {rp.x, rp.y + offsetY}, "REAR", font, sf::Color(41, 128, 185), rearNode->getOpacity());
+                DrawUtils::drawTag(window, {rp.x, rp.y + offsetY}, "REAR", font, this->nodeColor, rearNode->getOpacity());
             }
         }
     }

@@ -42,6 +42,21 @@ struct SortStep {
 };
 
 /**
+ * @brief Full visual snapshot for step-by-step Prev/Next scrubbing in SortingState.
+ */
+struct SortSnapshot {
+    std::vector<ExprComp::Value> data;
+    std::vector<bool> sortedMask;
+    int highlightA = -1;
+    int highlightB = -1;
+    bool isSwapFrame = false;
+    int pivotIdx = -1;
+    size_t comparisonsCount = 0;
+    size_t swapsCount = 0;
+    std::string caption;
+};
+
+/**
  * @brief UI state visualizing Bubble, Selection, Insertion, Merge, Quick, and Heap Sort.
  *
  * Runs the selected algorithm once on a working copy of the dataset to populate a
@@ -60,12 +75,15 @@ private:
     std::vector<bool> sortedMask;
 
     std::vector<SortStep> steps;
+    std::vector<SortSnapshot> snapshots;
     size_t stepIndex = 0;
     bool running = false;
     bool paused = false;
     bool finished = false;
+    bool slideMode = false;
     float stepAccum = 0.f;
     float stepsPerSec = 18.f;
+    sf::Color barBaseColor = sf::Color(52, 152, 219);
 
     int highlightA = -1;
     int highlightB = -1;
@@ -107,6 +125,7 @@ private:
     /** @brief Clears recorded steps, playback flags, highlights, and live counters. */
     void resetVisualState() {
         steps.clear();
+        snapshots.clear();
         stepIndex = 0;
         running = false;
         paused = false;
@@ -331,9 +350,91 @@ private:
             case SortAlgo::Heap:      recordHeap(work); break;
         }
 
+        // Precompute full snapshot timeline (snapshots[0..steps.size()]) so Prev/Next scrubbing is O(1).
+        snapshots.clear();
+        {
+            SortSnapshot initSnap;
+            initSnap.data = data;
+            initSnap.sortedMask.assign(data.size(), false);
+            initSnap.caption = std::string("Estado inicial (") + algoName(selectedAlgo) + ")";
+            snapshots.push_back(initSnap);
+
+            SortSnapshot cur = initSnap;
+            for (const auto& st : steps) {
+                cur.isSwapFrame = false;
+                switch (st.kind) {
+                    case SortStep::Kind::Compare:
+                        cur.highlightA = st.i;
+                        cur.highlightB = st.j;
+                        cur.comparisonsCount++;
+                        cur.caption = "Comparando [" + std::to_string(st.i) + "] y [" + std::to_string(st.j) + "]  (Comp: " + std::to_string(cur.comparisonsCount) + ")";
+                        break;
+                    case SortStep::Kind::Swap:
+                        cur.highlightA = st.i;
+                        cur.highlightB = st.j;
+                        cur.isSwapFrame = true;
+                        if (st.i >= 0 && st.j >= 0 && st.i < static_cast<int>(cur.data.size()) && st.j < static_cast<int>(cur.data.size())) {
+                            std::swap(cur.data[st.i], cur.data[st.j]);
+                        }
+                        cur.swapsCount++;
+                        cur.caption = "Intercambiando [" + std::to_string(st.i) + "] <-> [" + std::to_string(st.j) + "]  (Movs: " + std::to_string(cur.swapsCount) + ")";
+                        break;
+                    case SortStep::Kind::Overwrite:
+                        cur.highlightA = st.i;
+                        cur.highlightB = st.j;
+                        cur.isSwapFrame = true;
+                        if (st.i >= 0 && st.i < static_cast<int>(cur.data.size())) {
+                            cur.data[st.i] = st.newVal;
+                        }
+                        cur.swapsCount++;
+                        cur.caption = "Escribiendo en [" + std::to_string(st.i) + "]  (Movs: " + std::to_string(cur.swapsCount) + ")";
+                        break;
+                    case SortStep::Kind::SetPivot:
+                        cur.pivotIdx = st.i;
+                        cur.caption = "Pivote / Minimo seleccionado en [" + std::to_string(st.i) + "]";
+                        break;
+                    case SortStep::Kind::MarkSorted:
+                        if (st.i >= 0 && st.i < static_cast<int>(cur.sortedMask.size())) {
+                            cur.sortedMask[st.i] = true;
+                        }
+                        cur.caption = "Elemento en [" + std::to_string(st.i) + "] ya esta ordenado.";
+                        break;
+                }
+                snapshots.push_back(cur);
+            }
+            if (!snapshots.empty()) {
+                SortSnapshot finalSnap = cur;
+                finalSnap.highlightA = finalSnap.highlightB = finalSnap.pivotIdx = -1;
+                finalSnap.isSwapFrame = false;
+                std::fill(finalSnap.sortedMask.begin(), finalSnap.sortedMask.end(), true);
+                finalSnap.caption = "Ordenamiento completado! (" + std::to_string(cur.comparisonsCount) + " comp, " + std::to_string(cur.swapsCount) + " movs)";
+                snapshots.push_back(finalSnap);
+            }
+        }
+
         running = true;
         paused = false;
         statusMsg = std::string("Ejecutando ") + algoName(selectedAlgo) + "...";
+    }
+
+    /** @brief Restores visual bar state to an exact snapshot index for Prev/Next scrubbing. */
+    void goToSnapshot(size_t snapIdx) {
+        if (snapshots.empty()) return;
+        size_t maxSnap = snapshots.size() - 1;
+        size_t clamped = std::min(snapIdx, maxSnap);
+        const auto& s = snapshots[clamped];
+        data = s.data;
+        sortedMask = s.sortedMask;
+        highlightA = s.highlightA;
+        highlightB = s.highlightB;
+        isSwapFrame = s.isSwapFrame;
+        pivotIdx = s.pivotIdx;
+        comparisonsCount = s.comparisonsCount;
+        swapsCount = s.swapsCount;
+        statusMsg = s.caption;
+        stepIndex = std::min(clamped, steps.size());
+        finished = (clamped == maxSnap);
+        if (finished) running = false;
     }
 
     /** @brief Replays the next recorded SortStep onto @c data and updates highlight/metric state. */
@@ -403,25 +504,122 @@ public:
         generateDataset(0);
     }
 
-    /** @brief Forwards SFML input events to the pan/zoom camera controller. */
+    /** @brief Forwards SFML input events to the camera and Slide Mode keyboard shortcuts. */
     StateID handleEvents(sf::RenderWindow& window, const sf::Event& event) override {
         camera.handleEvent(window, event);
+        if (slideMode && !ImGui::GetIO().WantTextInput) {
+            if (const auto* kp = event.getIf<sf::Event::KeyPressed>()) {
+                if (kp->code == sf::Keyboard::Key::Right || kp->code == sf::Keyboard::Key::Space) {
+                    if (snapshots.empty()) startSort();
+                    paused = true;
+                    running = true;
+                    if (!snapshots.empty()) {
+                        goToSnapshot(std::min(stepIndex + 1, snapshots.size() - 1));
+                    }
+                } else if (kp->code == sf::Keyboard::Key::Left) {
+                    paused = true;
+                    if (!snapshots.empty() && stepIndex > 0) {
+                        goToSnapshot(stepIndex - 1);
+                    }
+                } else if (kp->code == sf::Keyboard::Key::Escape) {
+                    slideMode = false;
+                    camera.reset();
+                }
+            }
+        }
         return StateID::None;
     }
 
     /**
-     * @brief Builds the ImGui sorting sidebar and advances step playback at @c stepsPerSec.
-     * @param dt Elapsed frame time in seconds.
-     * @return Target StateID if navigating away, or StateID::None to stay.
+     * @brief Builds the ImGui sorting sidebar or Slide Mode overlay and advances playback.
      */
     StateID update(float dt) override {
         StateID next_state = StateID::None;
+
+        if (slideMode) {
+            int curSnap = static_cast<int>(stepIndex);
+            int totalSnaps = snapshots.empty() ? 0 : static_cast<int>(snapshots.size() - 1);
+            bool isPlayingNow = (running && !paused && !finished);
+
+            UIUtils::SlideOverlayCallbacks cb;
+            cb.onFirst = [this]() {
+                if (snapshots.empty()) startSort();
+                paused = true;
+                running = true;
+                goToSnapshot(0);
+            };
+            cb.onPrev = [this]() {
+                if (snapshots.empty()) return;
+                paused = true;
+                running = true;
+                if (stepIndex > 0) goToSnapshot(stepIndex - 1);
+            };
+            cb.onNext = [this]() {
+                if (snapshots.empty()) startSort();
+                paused = true;
+                running = true;
+                if (!snapshots.empty()) goToSnapshot(std::min(stepIndex + 1, snapshots.size() - 1));
+            };
+            cb.onLast = [this]() {
+                if (snapshots.empty()) startSort();
+                paused = true;
+                if (!snapshots.empty()) goToSnapshot(snapshots.size() - 1);
+            };
+            cb.onJump = [this](int s) {
+                if (snapshots.empty()) startSort();
+                paused = true;
+                running = true;
+                goToSnapshot(static_cast<size_t>(std::max(0, s)));
+            };
+            cb.onTogglePlay = [this]() {
+                if (snapshots.empty() || finished) {
+                    startSort();
+                    running = true;
+                    paused = false;
+                } else {
+                    paused = !paused;
+                    running = true;
+                }
+            };
+            cb.onCenter = [this]() { camera.reset(); };
+            cb.onExitSlide = [this]() {
+                slideMode = false;
+                camera.reset();
+            };
+
+            std::string title = std::string(algoName(selectedAlgo)) + "  |  Comp: " +
+                                std::to_string(comparisonsCount) + "  Movs: " + std::to_string(swapsCount);
+            UIUtils::renderSlideOverlayBar(title.c_str(), curSnap, totalSnaps, isPlayingNow,
+                                           statusMsg, nullptr, 0, cb);
+
+            if (running && !paused) {
+                stepAccum += dt * stepsPerSec;
+                while (stepAccum >= 1.f && running) {
+                    stepAccum -= 1.f;
+                    if (!snapshots.empty() && stepIndex + 1 < snapshots.size()) {
+                        goToSnapshot(stepIndex + 1);
+                    } else {
+                        running = false;
+                        finished = true;
+                    }
+                }
+            }
+            return StateID::None;
+        }
 
         UIUtils::beginSidebar("Algoritmos de Ordenamiento", 295.f);
         if (ImGui::Button("<- Volver al Menu", ImVec2(-1, 0))) {
             resetVisualState();
             next_state = StateID::MainMenu;
         }
+        UIUtils::renderSlideModeButton([this]() {
+            if (snapshots.empty()) {
+                startSort();
+                paused = true;
+            }
+            slideMode = true;
+            camera.reset();
+        });
         ImGui::Separator();
 
         ImGui::TextColored(ImVec4(0.35f, 0.88f, 0.95f, 1.0f), "Algoritmo");
@@ -453,7 +651,7 @@ public:
         float w3 = (ImGui::GetContentRegionAvail().x - 16.f) / 3.f;
         if (ImGui::Button("Aleatorio", ImVec2(w3, 0.f))) generateDataset(0);
         ImGui::SameLine();
-        if (ImGui::Button("Invertido", ImVec2(w3, 0.f))) generateDataset(1);
+        if (ImGui::Button("Peor Caso", ImVec2(w3, 0.f))) generateDataset(1);
         ImGui::SameLine();
         if (ImGui::Button("Casi Ord.", ImVec2(w3, 0.f))) generateDataset(2);
 
@@ -489,13 +687,20 @@ public:
         ImGui::TextColored(ImVec4(0.60f, 0.78f, 1.0f, 1.0f), "Reproduccion");
         if (UIUtils::successButton("Ordenar (Iniciar)")) startSort();
 
-        float w2 = (ImGui::GetContentRegionAvail().x - 8.f) * 0.5f;
-        if (ImGui::Button(paused ? "Reanudar" : "Pausar", ImVec2(w2, 0.f))) paused = !paused;
-        ImGui::SameLine();
-        if (ImGui::Button("Paso +1", ImVec2(w2, 0.f))) {
-            if (!running && !finished) startSort();
+        float w3b = (ImGui::GetContentRegionAvail().x - 16.f) / 3.f;
+        if (ImGui::Button("< Prev", ImVec2(w3b, 0.f))) {
             paused = true;
-            applyOneStep();
+            running = true;
+            if (!snapshots.empty() && stepIndex > 0) goToSnapshot(stepIndex - 1);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(paused ? "Reanudar" : "Pausar", ImVec2(w3b, 0.f))) paused = !paused;
+        ImGui::SameLine();
+        if (ImGui::Button("Next >", ImVec2(w3b, 0.f))) {
+            if (snapshots.empty()) startSort();
+            paused = true;
+            running = true;
+            if (!snapshots.empty()) goToSnapshot(std::min(stepIndex + 1, snapshots.size() - 1));
         }
         if (UIUtils::dangerButton("Restaurar Original")) {
             data = initialBackup;
@@ -504,6 +709,8 @@ public:
         }
 
         ImGui::SliderFloat("Pasos/seg", &stepsPerSec, 1.f, 80.f, "%.0f/s");
+
+        UIUtils::renderColorPicker(barBaseColor, [this](sf::Color c) { barBaseColor = c; }, "Color de Barras");
 
         ImGui::Separator();
         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.40f, 1.0f), "Metricas en Vivo");
@@ -532,7 +739,11 @@ public:
             stepAccum += dt * stepsPerSec;
             while (stepAccum >= 1.f && running) {
                 stepAccum -= 1.f;
-                applyOneStep();
+                if (!snapshots.empty() && stepIndex + 1 < snapshots.size()) {
+                    goToSnapshot(stepIndex + 1);
+                } else {
+                    applyOneStep();
+                }
             }
         }
         return next_state;
@@ -544,23 +755,23 @@ public:
         DrawUtils::drawBackgroundGrid(window, camera.getView());
 
         // Top canvas header showing the active algorithm and comparator expression
-        sf::Text header(font, std::string(algoName(selectedAlgo)) + "   |   Comparador: " + compExprBuf, 19);
-        header.setPosition({330.f, 26.f});
-        header.setFillColor(sf::Color(200, 225, 250));
-        window.draw(header);
+        float areaLeft = slideMode ? 70.f : 330.f;
+        float areaWidth = slideMode ? 1140.f : 910.f;
+        if (!slideMode) {
+            sf::Text header(font, std::string(algoName(selectedAlgo)) + "   |   Comparador: " + compExprBuf, 19);
+            header.setPosition({areaLeft, 26.f});
+            header.setFillColor(sf::Color(200, 225, 250));
+            window.draw(header);
+        }
 
         if (!data.empty()) {
-            float areaLeft = 330.f;
-            float areaWidth = 910.f;
-            float baseLineY = 660.f;
-            float maxBarH = 520.f;
+            float baseLineY = slideMode ? 605.f : 660.f;
+            float maxBarH = slideMode ? 430.f : 520.f;
 
             double maxVal = 1.0;
-            double minVal = 0.0;
             for (const auto& v : data) {
                 double mag = v.isString ? static_cast<double>(v.str.size()) : std::abs(v.num);
                 if (mag > maxVal) maxVal = mag;
-                if (!v.isString && v.num < minVal) minVal = v.num;
             }
             if (maxVal < 1.0) maxVal = 1.0;
 
@@ -578,8 +789,8 @@ public:
                 double mag = data[i].isString ? static_cast<double>(data[i].str.size()) : std::abs(data[i].num);
                 float h = std::max(22.f, static_cast<float>((mag / maxVal) * maxBarH));
 
-                // Priority order for bar color: active compare/swap > pivot > sorted > default
-                sf::Color col(52, 152, 219);
+                // Priority order for bar color: active compare/swap > pivot > sorted > barBaseColor
+                sf::Color col = barBaseColor;
                 if (i < sortedMask.size() && sortedMask[i]) col = sf::Color(46, 204, 113);
                 if (idx == pivotIdx) col = sf::Color(241, 196, 15);
                 if (idx == highlightA || idx == highlightB) {

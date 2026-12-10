@@ -1,34 +1,33 @@
-# Visualizador Interactivo de Estructuras de Datos y Algoritmos
+# Visualizador Interactivo de Estructuras de Datos y Algoritmos (v3.0)
 
-Herramienta educativa e interactiva escrita en **C++20** que permite visualizar paso a paso el funcionamiento de **10 estructuras de datos** y **6 algoritmos de ordenamiento** en tiempo real. Utiliza **SFML 3** para el renderizado gráfico 2D, **ImGui** para la interfaz, y una arquitectura modular basada en **State Pattern**, **Command Queue**, **Expression Tree (AST)** para comparadores personalizados y **Templates polimórficos (`<int>`, `<double>`, `<std::string>`)**.
+Herramienta educativa e interactiva escrita en **C++20** que permite visualizar paso a paso el funcionamiento de **13 estructuras de datos**, **6 algoritmos de ordenamiento** y **13 algoritmos de grafos** en tiempo real. Utiliza **SFML 3** para el renderizado grafico 2D, **Dear ImGui** para la interfaz, y una arquitectura modular basada en **State Pattern**, **Command Queue**, **Expression Tree (AST)** para comparadores personalizados y **Templates polimorficos (`<int>`, `<double>`, `<std::string>`)**.
 
-## Estructuras y Algoritmos Soportados
+## Novedades de la v3.0
+- **Tabla Hash Dinamica y Redimensionable (`HashTable.hpp`)**:
+  - **Crecimiento y encogimiento automatico con histeresis**: por defecto al superar **70% de carga** duplica la capacidad al siguiente primo (`7 -> 17 -> 37 -> 53`, `11 -> 23 -> 47`) y al bajar de **20% de carga** tras borrados reduce a un primo menor (`<= m/2`, piso `7`), igual que los vectores dinamicos.
+  - Compactacion automatica en direccionamiento abierto si las tumbas `DEL` saturan el umbral efectivo.
+  - Barra visual de factor de carga (`alpha`), botones manuales **Duplicar (~2x)** / **Reducir (~m/2)** y sliders configurables de umbral.
+- **Suite Completa de Grafos y 13 Algoritmos (`GraphAlgorithms.hpp`, `GraphState.hpp`)**:
+  - **Recorridos desde nodo origen**: **BFS (Anchura)** y **DFS (Profundidad)** con tiempos descubrimiento/finalizacion.
+  - **Ordenamiento Topologico**: **Kahn (BFS por grado de entrada)**, **DFS (Postorden Invertido)** y **Ordenamiento Topologico Inverso (Postorden DFS directo)**, con deteccion visual de ciclos.
+  - **Minimum Spanning Tree (MST)**: **Kruskal (Union-Find)** y **Prim (desde nodo origen)**.
+  - **Caminos Minimos**: **Dijkstra**, **Bellman-Ford** (soporta pesos negativos y detecta ciclos negativos), **SPFA** (Bellman-Ford optimizado con cola), **A\*** (con heuristica euclidiana 2D admisible), **Floyd-Warshall** (todos los pares con matriz interactiva `d[i][j]` en vivo y pivote `k`) y **Camino Minimo en DAG**.
+  - Arrastre interactivo de nodos en vivo, modo Presentacion (Slide `Prev`/`Next`), 6 presets didacticos (incluyendo DAG y ciclos negativos) e inspector en vivo con **Traza**, **Lista de Adyacencia**, **Matriz de Adyacencia** y **Matriz Floyd-Warshall**.
 
-### Estructuras No Lineales (Árboles)
-- **Binary Search Tree (BST)**: Inserción, búsqueda, borrado por sucesor y por predecesor in-order, layout automático sin solapamientos y sliders de espaciado.
-- **AVL Tree (Auto-balanceado)**: Muestra altura (`h`) y factor de balance (`bf`) en cada nodo, animando paso a paso rotaciones simples (`LL`, `RR`) y dobles (`LR`, `RL`).
-- **Treap (Tree + Heap)**: Claves + prioridades aleatorias (`P`), rotaciones por prioridad paso a paso y dos modos de borrado (*Tradicional/Merge* y *Split/Merge*).
-- **BST en Arreglo (BST Array)**: Vista dual sincronizada que dibuja simultáneamente el árbol binario (`[i]`) y su representación contigua en memoria (`izq = 2i+1`, `der = 2i+2`), iluminando ambos en paralelo.
+## Estructuras Soportadas
+
+### Arboles y Heaps (Layout Reingold-Tilford)
+- **Binary Search Tree (BST)**, **AVL Tree**, **Treap (Tree + Heap)**, **BST en Arreglo (`2i+1` / `2i+2`)** y **Binary Heap (Min-Heap / Max-Heap)**.
 
 ### Estructuras Lineales
-- **Arreglo Dinámico (`DynamicArray`)**: Memoria contigua con índices, visualización de `Size` vs `Capacity`, redimensionamiento automático al llenarse, inserción/borrado por índice o valor y búsqueda lineal.
-- **Pila (`Stack` - LIFO)**: Contenedor vertical con indicador dinámico `TOP`, animaciones de `Push`, `Pop`, `Peek` y búsqueda.
-- **Cola (`Queue` - FIFO)**: Riel horizontal con indicadores `FRONT` y `REAR`, animaciones de `Enqueue`, `Dequeue` con desplazamiento suave, `Peek` y búsqueda.
-- **Lista Simplemente Enlazada (`SingleLinkedList`)**: Flechas direccionales, etiqueta `HEAD`, símbolo eléctrico de **Tierra (`NULL`)** al final, `Push Back`, `Push Front`, `Pop Front`, borrado por valor y búsqueda.
-- **Lista Doblemente Enlazada (`DoubleLinkedList`)**: Flechas bidireccionales paralelas (`next`/`prev`), etiquetas `HEAD`/`TAIL` y extremos a `NULL`.
-- **Lista Doblemente Enlazada Circular (`CircularDoubleLinkedList`)**: Disposición en anillo **antihorario** con trigonometría (`cos`/`sin`), nodo centinela `CENT` siempre visible (con auto-enlace cuando está vacía) y flechas bidireccionales cerrando el ciclo.
+- **Arreglo Dinamico (`2x`)**, **Pila (`Stack`)**, **Cola (`Queue`)**, **Lista Simple**, **Lista Doble** y **Lista Circular Doble (`CENT`)**.
 
-### Algoritmos de Ordenamiento Esenciales
-- **Bubble Sort** ($O(n^2)$), **Selection Sort** ($O(n^2)$), **Insertion Sort** ($O(n^2)$), **Merge Sort** ($O(n \log n)$), **Quick Sort** ($O(n \log n)$) y **Heap Sort** ($O(n \log n)$).
-- Visualización de barras animadas con métricas en vivo (comparaciones, intercambios/escrituras), modo **Paso +1**, velocidad ajustable (`1..80 pasos/s`), presets (*Aleatorio*, *Invertido*, *Casi Ordenado*) y soporte para comparadores personalizados y archivos externos.
+### Hash, Grafos y Ordenamiento
+- **Tabla Hash Dinamica**: Cubetas con Listas Enlazadas, Cubetas con Arboles BST, Sondeo Lineal, Sondeo Cuadratico y Doble Hashing.
+- **Grafos (13 Algoritmos)**: Dirigidos/No Dirigidos, Ponderados/No Ponderados.
+- **Ordenamiento (6 Algoritmos)**: Bubble, Selection, Insertion, Merge, Quick y Heap Sort.
 
-## Características Avanzadas
-- **Promoción Automática de Tipos con Templates (`TypedStructureHolder`)**: Cada estructura inicia instanciada como `<int>`, pero al ingresar un decimal o texto (manualmente o desde un archivo) promueve automáticamente a `<double>` o `<std::string>` migrando todos los datos existentes sin perderlos.
-- **Comparador Personalizado con Árbol de Expresiones (`ExprComparator.hpp`)**: Parser descendente recursivo que construye y valida un AST de comparación `cmp(a, b)` en tiempo de ejecución (ej. `a < b`, `a > b`, `abs(a) < abs(b)`, `(a % 10) < (b % 10)`, `len(a) < len(b) || (len(a) == len(b) && a < b)`), validando orden estricto débil (`cmp(x, x) == false`).
-- **Explorador de Archivos Nativo Multi-Formato (`File_reader.hpp`)**: Abre el diálogo nativo del sistema operativo para seleccionar archivos `.txt`, `.csv`, `.tsv`, `.docx` (Word) o `.pdf`, validando delimitadores (`,`, `;`, espacios, saltos de línea) y detectando automáticamente el tipo de dato.
-- **Animaciones Sincronizadas y Seguras**: Cola de operaciones + cola de comandos interna en `DataStructure` (sin punteros colgantes) y `TweenStepCommand` para rotaciones suaves.
-
-## Compilación y Ejecución
+## Compilacion y Ejecucion
 
 ```bash
 mkdir -p build && cd build

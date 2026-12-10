@@ -17,6 +17,8 @@ enum class StateID {
     BSTVisualizer,
     AVLVisualizer,
     TreapVisualizer,
+    HeapVisualizer,
+    HashTableVisualizer,
     DoubleLinkedListVisualizer,
     CircularDLLVisualizer,
     SingleLinkedListVisualizer,
@@ -24,6 +26,7 @@ enum class StateID {
     StackVisualizer,
     QueueVisualizer,
     BSTArrayVisualizer,
+    GraphVisualizer,
     SortingVisualizer,
     Exit
 };

@@ -6,11 +6,13 @@
 #include "Data_Structure.hpp"
 #include "DrawUtils.hpp"
 #include "ValueUtils.hpp"
+#include "TreeLayout.hpp"
 #include <cstdlib>
+#include <random>
 #include <vector>
 #include <string>
-#include <unordered_map>
 #include <queue>
+#include <sstream>
 
 /**
  * @brief Node for a Treap storing both a BST key and a random max-heap priority.
@@ -25,12 +27,12 @@ struct TreapNode {
     VisualNode visual;
 
     /**
-     * @brief Constructs a Treap node with a random priority in [0, 999] displayed as a sub-label.
+     * @brief Constructs a Treap node with an assigned priority in [0, 999] displayed as a sub-label.
      */
-    TreapNode(T val, const sf::Font& font) 
+    TreapNode(T val, const sf::Font& font, int prio, sf::Color col = sf::Color(211, 84, 0)) 
         : data(val), 
-          priority(std::rand() % 1000), 
-          visual(formatValue(val), font, 40.f, sf::Color(211, 84, 0)) {
+          priority(prio), 
+          visual(formatValue(val), font, 40.f, col) {
         visual.setSubString("P:" + std::to_string(priority));
     }
 };
@@ -49,8 +51,13 @@ class Treap : public DataStructure<T> {
 private:
     TreapNode<T>* root = nullptr;
     const sf::Font& font;
+    std::mt19937 rng;
     float hSpacing = 86.f;
     float vSpacing = 100.f;
+
+    int next_priority() {
+        return static_cast<int>(rng() % 1000u);
+    }
 
     /**
      * @brief Rotates @p node left to promote its right child.
@@ -175,7 +182,7 @@ private:
             currPtr = this->isLess(value, curr->data) ? &curr->left : &curr->right;
         }
 
-        auto newNode = new TreapNode<T>(value, font);
+        auto newNode = new TreapNode<T>(value, font, next_priority(), this->nodeColor);
         newNode->visual.setOpacity(0);
         *currPtr = newNode;
         int prio = newNode->priority;
@@ -242,34 +249,29 @@ private:
     }
 
     /**
-     * @brief Assigns each node its (in-order index, depth) pair for overlap-free layout.
-     */
-    void assign_inorder_indices(TreapNode<T>* node, int depth, int& counter,
-                                std::unordered_map<TreapNode<T>*, std::pair<int, int>>& coords) {
-        if (!node) return;
-        assign_inorder_indices(node->left, depth + 1, counter, coords);
-        coords[node] = {counter++, depth};
-        assign_inorder_indices(node->right, depth + 1, counter, coords);
-    }
-
-    /**
-     * @brief Maps (in-order index, depth) coordinates to screen positions centered on the root.
+     * @brief Maps nodes to Reingold-Tilford tidy coordinates anchored at centerX.
      */
     void update_positions() {
-        if (!root) return;
-        std::unordered_map<TreapNode<T>*, std::pair<int, int>> coords;
-        int counter = 0;
-        assign_inorder_indices(root, 0, counter, coords);
+        TreeLayout::computeTidyLayout<TreapNode<T>*>(
+            root, nullptr,
+            [](TreapNode<T>* n) { return n->left; },
+            [](TreapNode<T>* n) { return n->right; },
+            [](TreapNode<T>* n, sf::Vector2f pos, int /*depth*/) {
+                n->visual.setTargetPosition(pos);
+            },
+            780.f, 100.f, hSpacing, vSpacing);
+    }
 
-        float rootIdx = static_cast<float>(coords[root].first);
-        float centerX = 780.f;
-        float startY = 100.f;
+    void apply_color_rec(TreapNode<T>* node, sf::Color c) {
+        if (!node) return;
+        node->visual.setBaseColor(c);
+        apply_color_rec(node->left, c);
+        apply_color_rec(node->right, c);
+    }
 
-        for (auto& [node, pos] : coords) {
-            float x = centerX + (static_cast<float>(pos.first) - rootIdx) * hSpacing;
-            float y = startY + static_cast<float>(pos.second) * vSpacing;
-            node->visual.setTargetPosition({x, y});
-        }
+protected:
+    void applyNodeColor(sf::Color c) override {
+        apply_color_rec(root, c);
     }
 
     /**
@@ -312,17 +314,17 @@ private:
     /**
      * @brief Synchronous recursive Treap insertion rotating immediately on unwind.
      */
-    void insert_immediate_rec(TreapNode<T>*& node, const T& value) {
+    void insert_immediate_rec(TreapNode<T>*& node, const T& value, int prio) {
         if (!node) {
-            node = new TreapNode<T>(value, font);
+            node = new TreapNode<T>(value, font, prio, this->nodeColor);
             return;
         }
         if (this->isEqual(value, node->data)) return;
         if (this->isLess(value, node->data)) {
-            insert_immediate_rec(node->left, value);
+            insert_immediate_rec(node->left, value, prio);
             if (node->left && node->left->priority > node->priority) rotate_right(node);
         } else {
-            insert_immediate_rec(node->right, value);
+            insert_immediate_rec(node->right, value, prio);
             if (node->right && node->right->priority > node->priority) rotate_left(node);
         }
     }
@@ -335,7 +337,65 @@ public:
     /**
      * @brief Constructs an empty Treap using @p f for node labels.
      */
-    Treap(const sf::Font& f) : font(f) {}
+    Treap(const sf::Font& f) : font(f), rng(static_cast<std::uint32_t>(std::rand()) + 1u) {
+        this->nodeColor = sf::Color(211, 84, 0);
+    }
+
+    void syncLayoutImmediate() override {
+        update_positions();
+        update_animations(root, 10.f);
+    }
+
+    void setDeterministicSeed(std::uint32_t seed) override {
+        rng.seed(seed);
+    }
+
+    /**
+     * @brief Captures exact (key, priority) topology in BFS order for deterministic Slide replay.
+     */
+    std::string serializeExtraConfig() const override {
+        std::string out = "TREAP:";
+        if (!root) return out;
+        std::queue<TreapNode<T>*> q;
+        q.push(root);
+        while (!q.empty()) {
+            auto* n = q.front(); q.pop();
+            out += formatValue(n->data);
+            out.push_back('\x1F');
+            out += std::to_string(n->priority);
+            out.push_back('\x1E');
+            if (n->left) q.push(n->left);
+            if (n->right) q.push(n->right);
+        }
+        return out;
+    }
+
+    /**
+     * @brief Rebuilds the exact Treap snapshot with original priorities when restoring Slide base state.
+     */
+    void applyExtraConfig(const std::string& cfg) override {
+        if (cfg.rfind("TREAP:", 0) != 0) return;
+        delete_tree(root);
+        root = nullptr;
+        std::string payload = cfg.substr(6);
+        size_t pos = 0;
+        while (pos < payload.size()) {
+            size_t recEnd = payload.find('\x1E', pos);
+            if (recEnd == std::string::npos) break;
+            std::string rec = payload.substr(pos, recEnd - pos);
+            pos = recEnd + 1;
+            size_t sep = rec.find('\x1F');
+            if (sep == std::string::npos) continue;
+            std::string keyTok = rec.substr(0, sep);
+            int prio = std::atoi(rec.substr(sep + 1).c_str());
+            T val{};
+            if (parseValue<T>(keyTok, val)) {
+                insert_immediate_rec(root, val, prio);
+            }
+        }
+        update_positions();
+        update_animations(root, 10.f);
+    }
 
     /**
      * @brief Releases all nodes and queued commands.
@@ -355,7 +415,7 @@ public:
      * @brief Inserts @p value synchronously without animation (used for bulk loading).
      */
     void insertImmediate(T value) override {
-        insert_immediate_rec(root, value);
+        insert_immediate_rec(root, value, next_priority());
     }
 
     /**
@@ -459,7 +519,7 @@ public:
         update_positions();
         internal_draw(window, root);
         if (root && root->visual.getOpacity() > 0) {
-            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -56.f), "ROOT", font, sf::Color(211, 84, 0), root->visual.getOpacity());
+            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -56.f), "ROOT", font, this->nodeColor, root->visual.getOpacity());
         }
     }
 };

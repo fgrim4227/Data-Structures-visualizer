@@ -85,7 +85,7 @@ private:
     void perform_push_back(T value) {
         std::string vStr = formatValue(value);
         this->enqueueStatus("Insertando " + vStr + " al final (TAIL)...");
-        auto newNode = std::make_shared<DLLNode<T>>(value, font, sf::Color(155, 89, 182));
+        auto newNode = std::make_shared<DLLNode<T>>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
 
         auto current = centinel->next;
@@ -108,7 +108,7 @@ private:
     void perform_push_front(T value) {
         std::string vStr = formatValue(value);
         this->enqueueStatus("Insertando " + vStr + " al inicio (HEAD)...");
-        auto newNode = std::make_shared<DLLNode<T>>(value, font, sf::Color(155, 89, 182));
+        auto newNode = std::make_shared<DLLNode<T>>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
 
         auto first_node = centinel->next;
@@ -187,14 +187,30 @@ private:
         this->enqueueStatus("Valor " + vStr + " no encontrado.");
     }
 
+protected:
+    void applyNodeColor(sf::Color c) override {
+        auto curr = centinel->next;
+        while (curr && curr != centinel) {
+            curr->visual.setBaseColor(c);
+            curr = curr->next;
+        }
+    }
+
 public:
     /** @brief Initializes an empty list with a hidden self-referencing sentinel node. */
     DoubleLinkedList(const sf::Font& f) : font(f) {
-        centinel = std::make_shared<DLLNode<T>>(T(), font, sf::Color(155, 89, 182));
+        this->nodeColor = sf::Color(155, 89, 182);
+        centinel = std::make_shared<DLLNode<T>>(T(), font, this->nodeColor);
         centinel->visual.setOpacity(0);
         centinel->next = centinel;
         centinel->prev = centinel;
     }
+
+    void syncLayoutImmediate() override {
+        update_positions(centinel->next, 460.f, 340.f);
+        update_animations(centinel->next, 10.f);
+    }
+
     ~DoubleLinkedList() override { clear(); }
 
     /** @brief Maps generic DataStructure::insert to push_back. */
@@ -202,7 +218,7 @@ public:
 
     /** @brief Immediately appends a node without animation (used for bulk loading/type conversion). */
     void insertImmediate(T value) override {
-        auto newNode = std::make_shared<DLLNode<T>>(value, font, sf::Color(155, 89, 182));
+        auto newNode = std::make_shared<DLLNode<T>>(value, font, this->nodeColor);
         auto last_node = centinel->prev;
         last_node->next = newNode;
         newNode->prev = last_node;
@@ -299,7 +315,7 @@ public:
             auto headNode = centinel->next;
             auto tailNode = centinel->prev;
             if (headNode->visual.getOpacity() > 0) {
-                DrawUtils::drawTag(window, headNode->visual.getPosition() + sf::Vector2f(0.f, -54.f), "HEAD", font, sf::Color(155, 89, 182), headNode->visual.getOpacity());
+                DrawUtils::drawTag(window, headNode->visual.getPosition() + sf::Vector2f(0.f, -54.f), "HEAD", font, this->nodeColor, headNode->visual.getOpacity());
             }
             if (tailNode->visual.getOpacity() > 0) {
                 // Place TAIL below the node when HEAD and TAIL are the same single node.

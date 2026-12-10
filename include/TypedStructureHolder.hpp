@@ -12,13 +12,14 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <cstdint>
 #include "ValueUtils.hpp"
 #include "ExprComparator.hpp"
 #include "File_reader.hpp"
 
 /**
  * @brief Holds one active instantiation of a templated structure DS<T> inside a std::variant.
- * @tparam DS Template-template parameter (e.g. BST, AVL, MaxHeap, LinkedList) taking one value type.
+ * @tparam DS Template-template parameter (e.g. BST, AVL, BinaryHeap, HashTable) taking one value type.
  */
 template <template <typename> class DS>
 class TypedStructureHolder {
@@ -26,6 +27,7 @@ private:
     const sf::Font& font;
     DataType activeType = DataType::Int;
     std::string compExpr = "a < b";
+    sf::Color currentColor = sf::Color(46, 134, 222);
     std::variant<DS<int>, DS<double>, DS<std::string>> storage;
 
     /** @brief Compiles @c compExpr for the currently active variant alternative and installs it. */
@@ -48,11 +50,19 @@ public:
     /** @brief Initializes the holder with an empty DS<int> and the default "a < b" comparator. */
     explicit TypedStructureHolder(const sf::Font& f)
         : font(f), storage(std::in_place_index<0>, f) {
+        currentColor = visit([](const auto& ds) { return ds.getNodeColor(); });
         applyStoredComparatorToActive();
     }
 
     DataType getType() const { return activeType; }
     const std::string& getCompExpr() const { return compExpr; }
+    sf::Color getNodeColor() const { return currentColor; }
+
+    /** @brief Updates the active structure's node color and persists it across type promotions. */
+    void setNodeColor(sf::Color c) {
+        currentColor = c;
+        visit([c](auto& ds) { ds.setNodeColor(c); });
+    }
 
     /** @brief Applies a generic callable @p fn to whichever DS<T> alternative is currently active. */
     template <typename Fn>
@@ -70,11 +80,13 @@ public:
      * @brief Switches the active variant alternative to @p newType and migrates compatible values.
      *
      * Exports existing values as strings, emplaces the new DS<T>, re-applies the
-     * stored comparator, and re-inserts every value that parses into the target type.
+     * stored comparator and node color, and re-inserts every value that parses into the target type.
      */
     void switchType(DataType newType) {
         if (newType == activeType) return;
         std::vector<std::string> snapshot = visit([](const auto& ds) { return ds.exportValues(); });
+        bool wasManual = visit([](const auto& ds) { return ds.isManualStepMode(); });
+        std::string extraCfg = visit([](const auto& ds) { return ds.serializeExtraConfig(); });
 
         activeType = newType;
         if (newType == DataType::Int) {
@@ -85,27 +97,43 @@ public:
             storage.template emplace<2>(font);
         }
 
+        visit([&](auto& ds) {
+            ds.setManualStepMode(wasManual);
+            ds.setNodeColor(currentColor);
+            if (!extraCfg.empty()) ds.applyExtraConfig(extraCfg);
+        });
         applyStoredComparatorToActive();
 
         // Re-insert previously stored elements without animation into the new instantiation.
+        loadImmediateValues(snapshot);
+    }
+
+    /** @brief Inserts pre-validated string tokens synchronously without animation. */
+    void loadImmediateValues(const std::vector<std::string>& vals) {
         visit([&](auto& ds) {
             using DSConcrete = std::decay_t<decltype(ds)>;
             if constexpr (std::is_same_v<DSConcrete, DS<int>>) {
-                for (const auto& s : snapshot) {
+                for (const auto& s : vals) {
                     int v = 0;
                     if (parseValue<int>(s, v)) ds.insertImmediate(v);
                 }
             } else if constexpr (std::is_same_v<DSConcrete, DS<double>>) {
-                for (const auto& s : snapshot) {
+                for (const auto& s : vals) {
                     double v = 0.0;
                     if (parseValue<double>(s, v)) ds.insertImmediate(v);
                 }
             } else {
-                for (const auto& s : snapshot) {
+                for (const auto& s : vals) {
                     ds.insertImmediate(s);
                 }
             }
         });
+    }
+
+    /** @brief Restores a saved comparator expression without clearing existing data (used by Slide Mode). */
+    void setComparatorExprRaw(const std::string& expr) {
+        compExpr = expr;
+        applyStoredComparatorToActive();
     }
 
     /** @brief Promotes the active type (int -> double -> string) if needed to accommodate @p token. */
@@ -142,17 +170,7 @@ public:
             ds.clear();
         });
         applyStoredComparatorToActive();
-
-        visit([&](auto& ds) {
-            using DSConcrete = std::decay_t<decltype(ds)>;
-            if constexpr (std::is_same_v<DSConcrete, DS<int>>) {
-                for (const auto& s : snapshot) { int v = 0; if (parseValue<int>(s, v)) ds.insertImmediate(v); }
-            } else if constexpr (std::is_same_v<DSConcrete, DS<double>>) {
-                for (const auto& s : snapshot) { double v = 0.0; if (parseValue<double>(s, v)) ds.insertImmediate(v); }
-            } else {
-                for (const auto& s : snapshot) { ds.insertImmediate(s); }
-            }
-        });
+        loadImmediateValues(snapshot);
         return true;
     }
 
@@ -233,4 +251,14 @@ public:
     void draw(sf::RenderWindow& window) { visit([&](auto& ds) { ds.draw(window); }); }
     std::string getStatus() const { return visit([](const auto& ds) -> std::string { return ds.getStatus(); }); }
     size_t getPendingOperationsCount() const { return visit([](const auto& ds) { return ds.getPendingOperationsCount(); }); }
+
+    void setManualStepMode(bool manual) { visit([manual](auto& ds) { ds.setManualStepMode(manual); }); }
+    bool advanceOneVisualStep(bool snapMotion = false) { return visit([snapMotion](auto& ds) { return ds.advanceOneVisualStep(snapMotion); }); }
+    void finishAllAnimations() { visit([](auto& ds) { ds.finishAllAnimations(); }); }
+    bool hasRemainingSteps() const { return visit([](const auto& ds) { return ds.hasRemainingSteps(); }); }
+    void syncLayoutImmediate() { visit([](auto& ds) { ds.syncLayoutImmediate(); }); }
+    void setDeterministicSeed(std::uint32_t seed) { visit([seed](auto& ds) { ds.setDeterministicSeed(seed); }); }
+    std::vector<std::string> exportValues() const { return visit([](const auto& ds) { return ds.exportValues(); }); }
+    std::string serializeExtraConfig() const { return visit([](const auto& ds) { return ds.serializeExtraConfig(); }); }
+    void applyExtraConfig(const std::string& cfg) { visit([&cfg](auto& ds) { ds.applyExtraConfig(cfg); }); }
 };

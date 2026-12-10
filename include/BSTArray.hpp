@@ -6,57 +6,11 @@
 #include "Data_Structure.hpp"
 #include "DrawUtils.hpp"
 #include "ValueUtils.hpp"
+#include "TreeLayout.hpp"
 #include <vector>
 #include <memory>
-#include <unordered_map>
+#include <algorithm>
 #include <string>
-
-/**
- * @brief VisualCommand that highlights a tree node and its matching array cell in lockstep.
- */
-class DualHighlightCommand : public VisualCommand {
-private:
-    VisualNode* treeNode;
-    VisualNode* cellNode;
-    sf::Color targetColor;
-    sf::Color origTreeColor;
-    sf::Color origCellColor;
-    float duration;
-    float elapsed = 0.f;
-    bool started = false;
-
-public:
-    /**
-     * @brief Constructs a synchronized highlight command for a tree node and its array cell.
-     * @param tNode Pointer to the circular tree visual (may be null).
-     * @param cNode Pointer to the rectangular array-cell visual (may be null).
-     * @param col Highlight color applied during the command.
-     * @param time Duration in seconds before restoring original colors.
-     */
-    DualHighlightCommand(VisualNode* tNode, VisualNode* cNode, sf::Color col, float time)
-        : treeNode(tNode), cellNode(cNode), targetColor(col), duration(time) {}
-
-    /**
-     * @brief Applies the highlight color until @p duration elapses, then restores both base colors.
-     * @return True once the command has finished.
-     */
-    bool execute(float dt) override {
-        if (!started) {
-            started = true;
-            if (treeNode) origTreeColor = treeNode->getColor();
-            if (cellNode) origCellColor = cellNode->getColor();
-        }
-        elapsed += dt;
-        if (elapsed >= duration) {
-            if (treeNode) treeNode->setColor(origTreeColor);
-            if (cellNode) cellNode->setColor(origCellColor);
-            return true;
-        }
-        if (treeNode) treeNode->setColor(targetColor);
-        if (cellNode) cellNode->setColor(targetColor);
-        return false;
-    }
-};
 
 /**
  * @brief Binary Search Tree stored in a contiguous array using implicit heap-style indexing.
@@ -123,12 +77,12 @@ private:
         std::string vStr = formatValue(value);
         slots[idx].occupied = true;
         slots[idx].data = value;
-        slots[idx].treeVisual = std::make_unique<VisualNode>(vStr, font, 34.f, sf::Color(39, 174, 96));
+        slots[idx].treeVisual = std::make_unique<VisualNode>(vStr, font, 34.f, this->nodeColor);
         slots[idx].treeVisual->setSubString("[" + std::to_string(idx) + "]");
         if (startInvisible) slots[idx].treeVisual->setOpacity(0);
 
         slots[idx].cellVisual->setString(vStr);
-        slots[idx].cellVisual->setBaseColor(sf::Color(39, 174, 96));
+        slots[idx].cellVisual->setBaseColor(this->nodeColor);
     }
 
     /**
@@ -283,19 +237,7 @@ private:
     }
 
     /**
-     * @brief Assigns (in-order index, depth) coordinates to occupied slots and tracks @p maxDepth.
-     */
-    void assign_inorder(size_t idx, int depth, int& counter,
-                        std::unordered_map<size_t, std::pair<int, int>>& coords, int& maxDepth) {
-        if (idx >= slots.size() || !slots[idx].occupied) return;
-        maxDepth = std::max(maxDepth, depth);
-        assign_inorder(2 * idx + 1, depth + 1, counter, coords, maxDepth);
-        coords[idx] = {counter++, depth};
-        assign_inorder(2 * idx + 2, depth + 1, counter, coords, maxDepth);
-    }
-
-    /**
-     * @brief Positions the tree view via in-order layout and centers the array strip below it.
+     * @brief Positions the tree view via Reingold-Tilford tidy layout and centers the array strip below it.
      */
     void update_positions() {
         float centerX = 780.f;
@@ -303,18 +245,23 @@ private:
         int maxDepth = 0;
 
         if (has_any_node()) {
-            std::unordered_map<size_t, std::pair<int, int>> coords;
-            int counter = 0;
-            assign_inorder(0, 0, counter, coords, maxDepth);
-
-            float rootOrder = static_cast<float>(coords[0].first);
-            for (auto& [idx, pos] : coords) {
-                float x = centerX + (static_cast<float>(pos.first) - rootOrder) * hSpacing;
-                float y = startY + static_cast<float>(pos.second) * vSpacing;
-                if (slots[idx].treeVisual) {
-                    slots[idx].treeVisual->setTargetPosition({x, y});
-                }
-            }
+            auto getLeft = [&](int idx) -> int {
+                size_t l = 2 * static_cast<size_t>(idx) + 1;
+                return (l < slots.size() && slots[l].occupied) ? static_cast<int>(l) : -1;
+            };
+            auto getRight = [&](int idx) -> int {
+                size_t r = 2 * static_cast<size_t>(idx) + 2;
+                return (r < slots.size() && slots[r].occupied) ? static_cast<int>(r) : -1;
+            };
+            TreeLayout::computeTidyLayout<int>(
+                0, -1, getLeft, getRight,
+                [&](int idx, sf::Vector2f pos, int depth) {
+                    maxDepth = std::max(maxDepth, depth);
+                    if (slots[static_cast<size_t>(idx)].treeVisual) {
+                        slots[static_cast<size_t>(idx)].treeVisual->setTargetPosition(pos);
+                    }
+                },
+                centerX, startY, hSpacing, vSpacing);
         }
 
         // Place the contiguous memory strip cleanly beneath the deepest tree level.
@@ -328,6 +275,16 @@ private:
                 if (slots[i].cellVisual) {
                     slots[i].cellVisual->setTargetPosition({arrayStartX + i * cellSpacing, arrayY});
                 }
+            }
+        }
+    }
+
+protected:
+    void applyNodeColor(sf::Color c) override {
+        for (auto& s : slots) {
+            if (s.occupied) {
+                if (s.treeVisual) s.treeVisual->setBaseColor(c);
+                if (s.cellVisual) s.cellVisual->setBaseColor(c);
             }
         }
     }
@@ -349,7 +306,17 @@ public:
     /**
      * @brief Constructs an empty array-backed BST using @p f for labels.
      */
-    BSTArray(const sf::Font& f) : font(f) {}
+    BSTArray(const sf::Font& f) : font(f) {
+        this->nodeColor = sf::Color(39, 174, 96);
+    }
+
+    void syncLayoutImmediate() override {
+        update_positions();
+        for (auto& s : slots) {
+            if (s.treeVisual) s.treeVisual->update(10.f);
+            if (s.cellVisual) s.cellVisual->update(10.f);
+        }
+    }
 
     /**
      * @brief Releases all slots and queued commands.
@@ -450,7 +417,7 @@ public:
         }
 
         if (slots[0].treeVisual && slots[0].treeVisual->getOpacity() > 0) {
-            DrawUtils::drawTag(window, slots[0].treeVisual->getPosition() + sf::Vector2f(0.f, -50.f), "ROOT [0]", font, sf::Color(39, 174, 96), slots[0].treeVisual->getOpacity());
+            DrawUtils::drawTag(window, slots[0].treeVisual->getPosition() + sf::Vector2f(0.f, -50.f), "ROOT [0]", font, this->nodeColor, slots[0].treeVisual->getOpacity());
         }
 
         if (slots[0].cellVisual) {

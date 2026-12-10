@@ -39,6 +39,14 @@ public:
         view.setCenter(defaultCenter);
     }
 
+    /** @brief Updates the default camera center (e.g., centering on canvas in Slide Mode). */
+    void setDefaultCenter(sf::Vector2f center, bool snapNow = true) {
+        defaultCenter = center;
+        if (snapNow) {
+            view.setCenter(defaultCenter);
+        }
+    }
+
     /**
      * @brief Processes resize, wheel zoom and right-button drag events.
      * @param window Needed to convert pixel positions to world coordinates.

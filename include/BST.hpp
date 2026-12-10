@@ -7,15 +7,15 @@
 #include "GenBinaryNode.hpp"
 #include "DrawUtils.hpp"
 #include "ValueUtils.hpp"
+#include "TreeLayout.hpp"
 #include <vector>
-#include <unordered_map>
 #include <queue>
 
 /**
  * @brief Pointer-based Binary Search Tree with step-by-step SFML animations.
  *
- * Node positions are computed from an in-order traversal index so siblings and
- * subtrees never overlap horizontally, regardless of tree imbalance.
+ * Node positions are computed via Reingold-Tilford tidy tree layout so every
+ * parent stays centered over its children without horizontal overlaps.
  *
  * @tparam T Comparable value type managed by DataStructure<T>.
  */
@@ -47,7 +47,7 @@ private:
         }
 
         // Attach the node immediately so layout can target its position while it fades in.
-        auto newNode = new BinaryNode<T>(value, font, sf::Color(46, 134, 222));
+        auto newNode = new BinaryNode<T>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
         *currPtr = newNode;
         this->enqueueCommand(std::make_unique<FadeInCommand>(&newNode->visual, 0.38f));
@@ -152,35 +152,30 @@ private:
     }
 
     /**
-     * @brief Assigns each node its (in-order index, depth) pair for overlap-free layout.
-     */
-    void assign_inorder_indices(BinaryNode<T>* node, int depth, int& counter,
-                                std::unordered_map<BinaryNode<T>*, std::pair<int, int>>& coords) {
-        if (!node) return;
-        assign_inorder_indices(node->left, depth + 1, counter, coords);
-        coords[node] = {counter++, depth};
-        assign_inorder_indices(node->right, depth + 1, counter, coords);
-    }
-
-    /**
-     * @brief Computes target screen coordinates using in-order column index and tree depth.
+     * @brief Computes target screen coordinates via Reingold-Tilford tidy tree layout.
      */
     void update_positions() {
-        if (!root) return;
-        std::unordered_map<BinaryNode<T>*, std::pair<int, int>> coords;
-        int counter = 0;
-        assign_inorder_indices(root, 0, counter, coords);
+        TreeLayout::computeTidyLayout<BinaryNode<T>*>(
+            root, nullptr,
+            [](BinaryNode<T>* n) { return n->left; },
+            [](BinaryNode<T>* n) { return n->right; },
+            [](BinaryNode<T>* n, sf::Vector2f pos, int /*depth*/) {
+                n->visual.setTargetPosition(pos);
+            },
+            780.f, 100.f, hSpacing, vSpacing);
+    }
 
-        // Anchor the root at centerX; every other node is placed at (inOrderIdx - rootIdx) * hSpacing.
-        float rootIdx = static_cast<float>(coords[root].first);
-        float centerX = 780.f;
-        float startY = 100.f;
+    /** @brief Recursively applies a new base color to all nodes in the subtree. */
+    void apply_color_rec(BinaryNode<T>* node, sf::Color c) {
+        if (!node) return;
+        node->visual.setBaseColor(c);
+        apply_color_rec(node->left, c);
+        apply_color_rec(node->right, c);
+    }
 
-        for (auto& [node, pos] : coords) {
-            float x = centerX + (static_cast<float>(pos.first) - rootIdx) * hSpacing;
-            float y = startY + static_cast<float>(pos.second) * vSpacing;
-            node->visual.setTargetPosition({x, y});
-        }
+protected:
+    void applyNodeColor(sf::Color c) override {
+        apply_color_rec(root, c);
     }
 
     /**
@@ -228,7 +223,14 @@ public:
     /**
      * @brief Constructs an empty BST using @p f for node labels.
      */
-    BST(const sf::Font& f) : font(f) {}
+    BST(const sf::Font& f) : font(f) {
+        this->nodeColor = sf::Color(46, 134, 222);
+    }
+
+    void syncLayoutImmediate() override {
+        update_positions();
+        update_animations(root, 10.f);
+    }
 
     /**
      * @brief Releases all nodes and queued commands.
@@ -253,7 +255,7 @@ public:
             if (this->isEqual(value, (*currPtr)->data)) return;
             currPtr = this->isLess(value, (*currPtr)->data) ? &((*currPtr)->left) : &((*currPtr)->right);
         }
-        *currPtr = new BinaryNode<T>(value, font, sf::Color(46, 134, 222));
+        *currPtr = new BinaryNode<T>(value, font, this->nodeColor);
     }
 
     /**
@@ -357,7 +359,7 @@ public:
         update_positions();
         internal_draw(window, root);
         if (root && root->visual.getOpacity() > 0) {
-            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -52.f), "ROOT", font, sf::Color(46, 134, 222), root->visual.getOpacity());
+            DrawUtils::drawTag(window, root->visual.getPosition() + sf::Vector2f(0.f, -52.f), "ROOT", font, this->nodeColor, root->visual.getOpacity());
         }
     }
 };

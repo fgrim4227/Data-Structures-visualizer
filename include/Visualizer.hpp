@@ -22,6 +22,9 @@
 #include "States/StackState.hpp"
 #include "States/QueueState.hpp"
 #include "States/BSTAState.hpp"
+#include "States/HeapState.hpp"
+#include "States/HashTableState.hpp"
+#include "States/GraphState.hpp"
 #include "States/SortingState.hpp"
 
 /**
@@ -57,6 +60,15 @@ private:
                 break;
             case StateID::BSTArrayVisualizer:
                 current_state = std::make_unique<BSTAState>(font);
+                break;
+            case StateID::HeapVisualizer:
+                current_state = std::make_unique<HeapState>(font);
+                break;
+            case StateID::HashTableVisualizer:
+                current_state = std::make_unique<HashTableState>(font);
+                break;
+            case StateID::GraphVisualizer:
+                current_state = std::make_unique<GraphState>(font);
                 break;
             case StateID::ArrayVisualizer:
                 current_state = std::make_unique<ArrayState>(font);

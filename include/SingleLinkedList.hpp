@@ -22,8 +22,8 @@ struct SLLNode {
     SLLNode* next = nullptr;
     VisualNode visual;
 
-    SLLNode(T val, const sf::Font& font) 
-        : data(val), visual(formatValue(val), font, 34.f, sf::Color(52, 152, 219)) {}
+    SLLNode(T val, const sf::Font& font, sf::Color col = sf::Color(52, 152, 219)) 
+        : data(val), visual(formatValue(val), font, 34.f, col) {}
 };
 
 /**
@@ -81,7 +81,7 @@ private:
     void perform_push_back(T value) {
         std::string vStr = formatValue(value);
         this->enqueueStatus("Insertando " + vStr + " al final...");
-        auto newNode = new SLLNode<T>(value, font);
+        auto newNode = new SLLNode<T>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
         
         if (!head) {
@@ -107,7 +107,7 @@ private:
     void perform_push_front(T value) {
         std::string vStr = formatValue(value);
         this->enqueueStatus("Insertando " + vStr + " al inicio (HEAD)...");
-        auto newNode = new SLLNode<T>(value, font);
+        auto newNode = new SLLNode<T>(value, font, this->nodeColor);
         newNode->visual.setOpacity(0);
         newNode->next = head;
         head = newNode;
@@ -183,9 +183,26 @@ private:
         }
     }
 
+protected:
+    void applyNodeColor(sf::Color c) override {
+        SLLNode<T>* curr = head;
+        while (curr) {
+            curr->visual.setBaseColor(c);
+            curr = curr->next;
+        }
+    }
+
 public:
     /** @brief Constructs an empty singly linked list bound to the given SFML font. */
-    SingleLinkedList(const sf::Font& f) : font(f) {}
+    SingleLinkedList(const sf::Font& f) : font(f) {
+        this->nodeColor = sf::Color(52, 152, 219);
+    }
+
+    void syncLayoutImmediate() override {
+        update_positions(head, 420.f, 340.f);
+        update_animations(head, 10.f);
+    }
+
     ~SingleLinkedList() override { clear(); }
 
     /** @brief Maps generic DataStructure::insert to push_back. */
@@ -193,7 +210,7 @@ public:
 
     /** @brief Immediately appends a node without animation (used for bulk loading/type conversion). */
     void insertImmediate(T value) override {
-        auto* newNode = new SLLNode<T>(value, font);
+        auto* newNode = new SLLNode<T>(value, font, this->nodeColor);
         if (!head) { head = newNode; return; }
         SLLNode<T>* curr = head;
         while (curr->next) curr = curr->next;
@@ -272,7 +289,7 @@ public:
         update_positions(head, 420.f, 340.f);
         internal_draw(window, head);
         if (head && head->visual.getOpacity() > 0) {
-            DrawUtils::drawTag(window, head->visual.getPosition() + sf::Vector2f(0.f, -54.f), "HEAD", font, sf::Color(52, 152, 219), head->visual.getOpacity());
+            DrawUtils::drawTag(window, head->visual.getPosition() + sf::Vector2f(0.f, -54.f), "HEAD", font, this->nodeColor, head->visual.getOpacity());
         } else {
             DrawUtils::drawTag(window, {420.f, 340.f}, "HEAD -> NULL", font, sf::Color(70, 82, 104));
         }
